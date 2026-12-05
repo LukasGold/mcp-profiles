@@ -839,7 +839,8 @@ func TestProtectedProfiles(t *testing.T) {
 }
 
 func TestProtectedProfilesAddNothingWithoutProtection(t *testing.T) {
-	dev := startUpstream(t, newProtectedUpstream("confirm_profile").Server, nil)
+	up := newProtectedUpstream("confirm_profile")
+	dev := startUpstream(t, up.Server, nil)
 	cfg := &config.Config{
 		ProfileArg: "profile",
 		ConfirmArg: "confirm_profile",
@@ -849,6 +850,9 @@ func TestProtectedProfilesAddNothingWithoutProtection(t *testing.T) {
 	_, d := startProxy(t, cfg)
 	if res := call(t, d, "write", map[string]any{"profile": "dev", "confirm_profile": "x"}); res.IsError {
 		t.Errorf("got %q", text(t, res))
+	}
+	if got := up.last.Load().(map[string]any); !reflect.DeepEqual(got, map[string]any{"confirm_profile": "x"}) {
+		t.Errorf("upstream arguments = %v", got)
 	}
 }
 
