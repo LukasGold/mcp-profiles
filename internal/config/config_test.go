@@ -191,3 +191,15 @@ func TestParseHiddenAndDisabled(t *testing.T) {
 		})
 	}
 }
+
+func TestParseDescriptionPrefix(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil || c.DescriptionPrefix != "" {
+		t.Errorf("default: %q, %v", c.DescriptionPrefix, err)
+	}
+	c, err = Parse([]byte(`{"descriptionPrefix": "X: ", `+profiles+`}`), env(nil))
+	if err != nil || c.DescriptionPrefix != "X: " {
+		t.Errorf("descriptionPrefix = %q, %v", c.DescriptionPrefix, err)
+	}
+}

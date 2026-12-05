@@ -709,3 +709,36 @@ func TestDisabledProfile(t *testing.T) {
 		t.Errorf("call to disabled and hidden profile = %v %q", res.IsError, text(t, res))
 	}
 }
+
+func TestDescriptionPrefix(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", true), nil)
+	cfg := &config.Config{
+		ProfileArg:        "profile",
+		DefaultProfile:    "dev",
+		DescriptionPrefix: "X: ",
+		ListProfilesTool:  "list_profiles",
+		ReconnectTool:     "reconnect_profile",
+		Profiles:          map[string]config.Profile{"dev": httpProfile(dev, nil)},
+	}
+	_, d := startProxy(t, cfg)
+	res, err := d.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		switch tool.Name {
+		case "echo":
+			if tool.Description != "X: echo on dev" {
+				t.Errorf("echo description = %q", tool.Description)
+			}
+		case "extra":
+			if tool.Description != "X: " {
+				t.Errorf("extra description = %q", tool.Description)
+			}
+		default:
+			if strings.HasPrefix(tool.Description, "X: ") {
+				t.Errorf("builtin tool %s has the prefix: %q", tool.Name, tool.Description)
+			}
+		}
+	}
+}

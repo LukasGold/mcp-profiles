@@ -264,10 +264,11 @@ func (p *Proxy) markUsed(name string) {
 
 func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	exposed, err := toolset.WithProfileArg(tools, toolset.ProfileArg{
-		Name:         p.cfg.ProfileArg,
-		Profiles:     p.callable,
-		Default:      p.cfg.DefaultProfile,
-		ListToolName: p.cfg.ListProfilesTool,
+		Name:              p.cfg.ProfileArg,
+		Profiles:          p.callable,
+		Default:           p.cfg.DefaultProfile,
+		ListToolName:      p.cfg.ListProfilesTool,
+		DescriptionPrefix: p.cfg.DescriptionPrefix,
 	})
 	if err != nil {
 		return err

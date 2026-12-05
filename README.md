@@ -110,6 +110,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listen` | `{"type": "stdio"}` | How clients connect (see below) |
 | `profiles` | (required) | Map from profile name to upstream definition |
 | `profileArg` | `"profile"` | Name of the argument added to every tool. Startup fails if it collides with an upstream argument |
+| `descriptionPrefix` | none | Text prepended verbatim to the description of every tool from the upstreams. The builtin tools are not changed |
 | `defaultProfile` | none | Profile used when `profile` is omitted. Without it, `profile` is required. Must be neither hidden nor disabled |
 | `baseProfile` | `defaultProfile`, or the first profile name in sorted order that is not disabled | Profile whose tool definitions are exposed, and that the other profiles are compared against. May be hidden, but not disabled |
 | `schemaMismatch` | `"fail"` | `fail`, `warn` or `silent`: what to do when a profile's tools differ from the base profile's (see [Schema mismatches](#schema-mismatches)) |

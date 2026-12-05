@@ -124,6 +124,8 @@ type ProfileArg struct {
 	Default string
 	// ListToolName is the name of the profile listing tool, if exposed.
 	ListToolName string
+	// DescriptionPrefix is prepended to the description of every tool.
+	DescriptionPrefix string
 }
 
 // Schema returns the JSON Schema of the profile argument.
@@ -167,6 +169,7 @@ func WithProfileArg(tools []*mcp.Tool, arg ProfileArg) ([]*mcp.Tool, error) {
 
 		c := *t
 		c.InputSchema = schema
+		c.Description = arg.DescriptionPrefix + c.Description
 		out = append(out, &c)
 	}
 	return out, nil
