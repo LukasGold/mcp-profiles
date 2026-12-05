@@ -1080,7 +1080,8 @@ func TestProtectedProfiles(t *testing.T) {
 }
 
 func TestProtectedProfilesAddNothingWithoutProtection(t *testing.T) {
-	dev := startUpstream(t, newProtectedUpstream("confirm_profile").Server, nil)
+	up := newProtectedUpstream("confirm_profile")
+	dev := startUpstream(t, up.Server, nil)
 	cfg := &config.Config{
 		ProfileArg: "profile",
 		ConfirmArg: "confirm_profile",
@@ -1090,6 +1091,45 @@ func TestProtectedProfilesAddNothingWithoutProtection(t *testing.T) {
 	_, d := startProxy(t, cfg)
 	if res := call(t, d, "write", map[string]any{"profile": "dev", "confirm_profile": "x"}); res.IsError {
 		t.Errorf("got %q", text(t, res))
+	}
+	if got := up.last.Load().(map[string]any); !reflect.DeepEqual(got, map[string]any{"confirm_profile": "x"}) {
+		t.Errorf("upstream arguments = %v", got)
+	}
+}
+
+func TestProtectedAndDisabledProfile(t *testing.T) {
+	for _, otherProtected := range []bool{false, true} {
+		t.Run(fmt.Sprintf("otherProtected=%v", otherProtected), func(t *testing.T) {
+			dev := newProtectedUpstream("")
+			devProfile := httpProfile(startUpstream(t, dev.Server, nil), nil)
+			devProfile.Protected = otherProtected
+			cfg := &config.Config{
+				ProfileArg:     "profile",
+				ConfirmArg:     "confirm_profile",
+				DefaultProfile: "dev",
+				Profiles: map[string]config.Profile{
+					"dev": devProfile,
+					// Never connected, so an unreachable upstream does not fail the startup.
+					"old": {Type: config.TypeHTTP, URL: "http://127.0.0.1:1/mcp", Protected: true, Disabled: true},
+				},
+			}
+			_, d := startProxy(t, cfg)
+
+			for _, confirm := range []any{nil, "old"} {
+				args := map[string]any{"text": "x", "profile": "old"}
+				if confirm != nil {
+					args["confirm_profile"] = confirm
+				}
+				res := call(t, d, "write", args)
+				got := text(t, res)
+				if !res.IsError || !strings.Contains(got, "disabled in config") || strings.Contains(got, "protected") {
+					t.Errorf("confirm %v: got %v %q", confirm, res.IsError, got)
+				}
+			}
+			if n := dev.calls.Load(); n != 0 {
+				t.Errorf("upstream calls = %d, want 0", n)
+			}
+		})
 	}
 }
 

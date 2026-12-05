@@ -339,7 +339,10 @@ func (p *Proxy) forwardTool(name string, write bool) mcp.ToolHandler {
 		if err != nil {
 			return errorResult(err.Error()), nil
 		}
-		if confirm := p.takeConfirm(args); write && p.cfg.Profiles[profile].Protected && confirm != profile {
+		// Only a callable profile is protected, and only if the confirmation argument exists.
+		// A profile that is disabled in config is rejected by its upstream with the reason.
+		target := p.cfg.Profiles[profile]
+		if confirm := p.takeConfirm(args); write && p.confirmName != "" && target.Protected && target.Callable() && confirm != profile {
 			return errorResult(fmt.Sprintf("profile %q is protected; repeat its name in argument %q to call %q", profile, p.confirmName, name)), nil
 		}
 
