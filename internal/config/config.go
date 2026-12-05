@@ -31,6 +31,14 @@ const (
 	SchemaMismatchSilent = "silent"
 )
 
+// Values of unreachableProfiles.
+const (
+	// UnreachableFail fails the startup when an upstream cannot be connected.
+	UnreachableFail = "fail"
+	// UnreachableDisable disables a profile whose upstream cannot be connected at startup, except the base profile.
+	UnreachableDisable = "disable"
+)
+
 // Transport types shared by listen and profile entries.
 const (
 	TypeStdio = "stdio"
@@ -51,17 +59,18 @@ const (
 
 // Config is the root of the configuration file.
 type Config struct {
-	Listen           Listen             `json:"listen"`
-	Log              Log                `json:"log"`
-	Timeouts         Timeouts           `json:"timeouts"`
-	Lazy             Lazy               `json:"lazy"`
-	ProfileArg       string             `json:"profileArg"`
-	BaseProfile      string             `json:"baseProfile"`
-	DefaultProfile   string             `json:"defaultProfile"`
-	SchemaMismatch   string             `json:"schemaMismatch"`
-	ListProfilesTool string             `json:"listProfilesTool"`
-	ReconnectTool    string             `json:"reconnectTool"`
-	Profiles         map[string]Profile `json:"profiles"`
+	Listen              Listen             `json:"listen"`
+	Log                 Log                `json:"log"`
+	Timeouts            Timeouts           `json:"timeouts"`
+	Lazy                Lazy               `json:"lazy"`
+	ProfileArg          string             `json:"profileArg"`
+	BaseProfile         string             `json:"baseProfile"`
+	DefaultProfile      string             `json:"defaultProfile"`
+	SchemaMismatch      string             `json:"schemaMismatch"`
+	UnreachableProfiles string             `json:"unreachableProfiles"`
+	ListProfilesTool    string             `json:"listProfilesTool"`
+	ReconnectTool       string             `json:"reconnectTool"`
+	Profiles            map[string]Profile `json:"profiles"`
 }
 
 // Listen describes how mcp-profiles accepts connections from clients.
@@ -271,6 +280,9 @@ func (c *Config) applyDefaults() {
 	if c.SchemaMismatch == "" {
 		c.SchemaMismatch = SchemaMismatchFail
 	}
+	if c.UnreachableProfiles == "" {
+		c.UnreachableProfiles = UnreachableFail
+	}
 }
 
 func (c *Config) validate() error {
@@ -325,6 +337,11 @@ func (c *Config) validate() error {
 	case SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent:
 	default:
 		add("schemaMismatch must be %q, %q or %q: %q", SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent, c.SchemaMismatch)
+	}
+	switch c.UnreachableProfiles {
+	case UnreachableFail, UnreachableDisable:
+	default:
+		add("unreachableProfiles must be %q or %q: %q", UnreachableFail, UnreachableDisable, c.UnreachableProfiles)
 	}
 	if c.ListProfilesTool != "" && c.ListProfilesTool == c.ReconnectTool {
 		add("listProfilesTool and reconnectTool must differ: %q", c.ListProfilesTool)

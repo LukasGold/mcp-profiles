@@ -191,3 +191,19 @@ func TestParseHiddenAndDisabled(t *testing.T) {
 		})
 	}
 }
+
+func TestParseUnreachableProfiles(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil || c.UnreachableProfiles != UnreachableFail {
+		t.Errorf("default: %q, %v", c.UnreachableProfiles, err)
+	}
+	c, err = Parse([]byte(`{"unreachableProfiles": "disable", `+profiles+`}`), env(nil))
+	if err != nil || c.UnreachableProfiles != UnreachableDisable {
+		t.Errorf("disable: %q, %v", c.UnreachableProfiles, err)
+	}
+	_, err = Parse([]byte(`{"unreachableProfiles": "ignore", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "unreachableProfiles must be") {
+		t.Errorf("err = %v", err)
+	}
+}

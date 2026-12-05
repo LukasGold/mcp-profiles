@@ -112,6 +112,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `profileArg` | `"profile"` | Name of the argument added to every tool. Startup fails if it collides with an upstream argument |
 | `defaultProfile` | none | Profile used when `profile` is omitted. Without it, `profile` is required. Must be neither hidden nor disabled |
 | `baseProfile` | `defaultProfile`, or the first profile name in sorted order that is not disabled | Profile whose tool definitions are exposed, and that the other profiles are compared against. May be hidden, but not disabled |
+| `unreachableProfiles` | `"fail"` | `fail` or `disable`: what to do when the upstream of a profile cannot be connected at startup (see [Upstream failures and changes](#upstream-failures-and-changes)) |
 | `schemaMismatch` | `"fail"` | `fail`, `warn` or `silent`: what to do when a profile's tools differ from the base profile's (see [Schema mismatches](#schema-mismatches)) |
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
@@ -201,6 +202,8 @@ Tools that only a non-base profile has are not exposed, so they never count as a
 - When an upstream notifies that its tool list changed and the tool names or an `inputSchema` differ from startup, its profile becomes `disabled` too, unless `schemaMismatch` is `"warn"` or `"silent"`.
 - Calls to a `disabled` profile return an error. Profiles never recover on their own; use the reconnect tool or restart the proxy.
 - A failed request to a streamable HTTP upstream does not disable its profile.
+- By default, the startup fails when an upstream cannot be connected. With `unreachableProfiles: "disable"`, the profile becomes `disabled` with the reason `connect failed: <error>`, a warning is logged, and the other profiles start normally. The reconnect tool makes it `active` once the upstream works, after the same tools check as for any other profile. This applies to the eager mode; in [lazy mode](#lazy-mode), a profile is only connected on first use. A failure of the base profile always fails the startup, because its tools are the ones exposed.
+- To keep one stopped upstream from stopping the proxy, use a hidden `baseProfile` that points to an upstream that is always reachable and holds no credentials, for example a local container of the same server with a dummy configuration, and set `unreachableProfiles` to `"disable"`. Without it, the base profile is one of the visible profiles, and its failure stops the proxy.
 
 ## How it works
 

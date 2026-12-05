@@ -186,6 +186,12 @@ func (u *Upstream) Connect(ctx context.Context) ([]*mcp.Tool, error) {
 	return tools, nil
 }
 
+// MarkUnreachable disables the profile after its connection failed at startup.
+// The reconnect tool can activate it later.
+func (u *Upstream) MarkUnreachable(err error) {
+	u.disable(fmt.Sprintf("connect failed: %v", err))
+}
+
 // SetExpected records the tool snapshot that later tool lists must match.
 func (u *Upstream) SetExpected(tools []*mcp.Tool) {
 	u.mu.Lock()
