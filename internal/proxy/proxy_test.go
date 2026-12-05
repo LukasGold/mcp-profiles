@@ -725,7 +725,9 @@ func TestDescriptionPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	seen := map[string]bool{}
 	for _, tool := range res.Tools {
+		seen[tool.Name] = true
 		switch tool.Name {
 		case "echo":
 			if tool.Description != "X: echo on dev" {
@@ -739,6 +741,11 @@ func TestDescriptionPrefix(t *testing.T) {
 			if strings.HasPrefix(tool.Description, "X: ") {
 				t.Errorf("builtin tool %s has the prefix: %q", tool.Name, tool.Description)
 			}
+		}
+	}
+	for _, name := range []string{"list_profiles", "reconnect_profile"} {
+		if !seen[name] {
+			t.Errorf("builtin tool %s is not listed", name)
 		}
 	}
 }
