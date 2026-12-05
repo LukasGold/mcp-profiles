@@ -56,6 +56,7 @@ type Config struct {
 	Timeouts                    Timeouts           `json:"timeouts"`
 	Lazy                        Lazy               `json:"lazy"`
 	ProfileArg                  string             `json:"profileArg"`
+	ProfileArgDescription       string             `json:"profileArgDescription"`
 	DescriptionPrefix           string             `json:"descriptionPrefix"`
 	BaseProfile                 string             `json:"baseProfile"`
 	DefaultProfile              string             `json:"defaultProfile"`

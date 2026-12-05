@@ -126,6 +126,8 @@ type ProfileArg struct {
 	ListToolName string
 	// DescriptionPrefix is prepended to the description of every tool.
 	DescriptionPrefix string
+	// Description replaces the generated description of the argument if set.
+	Description string
 }
 
 // Schema returns the JSON Schema of the profile argument.
@@ -136,6 +138,9 @@ func (a ProfileArg) Schema() map[string]any {
 	}
 	if a.ListToolName != "" {
 		desc += fmt.Sprintf(" See %s for details of each profile.", a.ListToolName)
+	}
+	if a.Description != "" {
+		desc = a.Description
 	}
 	return map[string]any{
 		"type":        "string",
