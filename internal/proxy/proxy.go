@@ -45,6 +45,8 @@ type Proxy struct {
 	recentMu sync.Mutex
 	recent   []string // profile names, most recently used first (lazy mode)
 	server   *mcp.Server
+	// confirmName is the confirmation argument, empty if no callable profile is protected.
+	confirmName string
 
 	inflight inflight
 }
@@ -275,6 +277,10 @@ func (p *Proxy) markUsed(name string) {
 }
 
 func (p *Proxy) buildServer(tools []*mcp.Tool) error {
+	// The confirmation argument exists only if a client can call a protected profile.
+	if p.cfg.HasProtected() {
+		p.confirmName = p.cfg.ConfirmArg
+	}
 	exposed, err := toolset.WithProfileArg(tools, toolset.ProfileArg{
 		Name:              p.cfg.ProfileArg,
 		Profiles:          p.callable,
@@ -282,6 +288,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		ListToolName:      p.cfg.ListProfilesTool,
 		DescriptionPrefix: p.cfg.DescriptionPrefix,
 		Description:       p.cfg.ProfileArgDescription,
+		ConfirmName:       p.confirmName,
 	})
 	if err != nil {
 		return err
@@ -298,7 +305,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		SupportedProtocolVersions: []string{upstream.ModernProtocolVersion},
 	})
 	for _, t := range exposed {
-		server.AddTool(t, p.forwardTool(t.Name))
+		server.AddTool(t, p.forwardTool(t.Name, !toolset.ReadOnly(t)))
 	}
 	if p.cfg.ListProfilesTool != "" {
 		server.AddTool(p.listProfilesTool(), p.track(p.handleListProfiles))
@@ -321,7 +328,8 @@ func (p *Proxy) track(h mcp.ToolHandler) mcp.ToolHandler {
 	}
 }
 
-func (p *Proxy) forwardTool(name string) mcp.ToolHandler {
+// forwardTool returns the handler of a tool. write is false for a tool that declares readOnlyHint.
+func (p *Proxy) forwardTool(name string, write bool) mcp.ToolHandler {
 	return p.track(func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args, err := parseArgs(req.Params.Arguments)
 		if err != nil {
@@ -330,6 +338,9 @@ func (p *Proxy) forwardTool(name string) mcp.ToolHandler {
 		profile, err := p.takeProfile(args)
 		if err != nil {
 			return errorResult(err.Error()), nil
+		}
+		if confirm := p.takeConfirm(args); write && p.cfg.Profiles[profile].Protected && confirm != profile {
+			return errorResult(fmt.Sprintf("profile %q is protected; repeat its name in argument %q to call %q", profile, p.confirmName, name)), nil
 		}
 
 		params := &mcp.CallToolParams{
@@ -387,6 +398,19 @@ func (p *Proxy) takeProfile(args map[string]json.RawMessage) (string, error) {
 	}
 	// A disabled profile is rejected by its upstream, with the reason.
 	return profile, nil
+}
+
+// takeConfirm removes the confirmation argument from args and returns its value.
+// It returns an empty string if the argument is missing or not a string.
+func (p *Proxy) takeConfirm(args map[string]json.RawMessage) string {
+	if p.confirmName == "" {
+		return ""
+	}
+	raw := args[p.confirmName]
+	delete(args, p.confirmName)
+	var confirm string
+	_ = json.Unmarshal(raw, &confirm)
+	return confirm
 }
 
 // isVisible reports whether name is a profile that clients can see: defined and not hidden.

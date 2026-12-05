@@ -916,3 +916,165 @@ func TestUnreachableBaseProfileIsFatal(t *testing.T) {
 		}
 	}
 }
+
+// protectedUpstream serves a read-only tool "read" and a tool "write" without annotations.
+// It counts the calls and keeps the arguments of the last call.
+type protectedUpstream struct {
+	*mcp.Server
+	calls atomic.Int32
+	last  atomic.Value // map[string]any
+}
+
+func newProtectedUpstream(extraProperty string) *protectedUpstream {
+	u := &protectedUpstream{Server: mcp.NewServer(&mcp.Implementation{Name: "protected"}, nil)}
+	handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		u.calls.Add(1)
+		var args map[string]any
+		_ = json.Unmarshal(req.Params.Arguments, &args)
+		u.last.Store(args)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: req.Params.Name}}}, nil
+	}
+	props := map[string]any{"text": map[string]any{"type": "string"}}
+	if extraProperty != "" {
+		props[extraProperty] = map[string]any{"type": "string"}
+	}
+	schema := map[string]any{"type": "object", "properties": props}
+	u.AddTool(&mcp.Tool{Name: "read", InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, handler)
+	u.AddTool(&mcp.Tool{Name: "write", InputSchema: schema}, handler)
+	return u
+}
+
+func TestProtectedProfiles(t *testing.T) {
+	dev := newProtectedUpstream("")
+	prod := newProtectedUpstream("")
+	devHTTP := startUpstream(t, dev.Server, nil)
+	prodHTTP := startUpstream(t, prod.Server, nil)
+	prodProfile := httpProfile(prodHTTP, nil)
+	prodProfile.Protected = true
+	cfg := &config.Config{
+		ProfileArg:       "profile",
+		ConfirmArg:       "confirm_profile",
+		DefaultProfile:   "dev",
+		ListProfilesTool: "list_profiles",
+		Profiles: map[string]config.Profile{
+			"dev":  httpProfile(devHTTP, nil),
+			"prod": prodProfile,
+		},
+	}
+	_, d := startProxy(t, cfg)
+
+	t.Run("schema", func(t *testing.T) {
+		res, err := d.session.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range res.Tools {
+			props, _ := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+			confirm, has := props["confirm_profile"]
+			switch tool.Name {
+			case "write":
+				if !has || confirm.(map[string]any)["description"] != toolset.ConfirmDescription {
+					t.Errorf("write tool has no confirm property: %v", props)
+				}
+				if _, required := tool.InputSchema.(map[string]any)["required"]; required {
+					t.Errorf("confirm property must be optional: %v", tool.InputSchema)
+				}
+			default:
+				if has {
+					t.Errorf("tool %s has the confirm property", tool.Name)
+				}
+			}
+		}
+	})
+
+	t.Run("listing", func(t *testing.T) {
+		states := listProfiles(t, d)
+		if !states["prod"].Protected || states["dev"].Protected {
+			t.Errorf("states = %+v", states)
+		}
+	})
+
+	t.Run("refuses a write without confirm", func(t *testing.T) {
+		for _, confirm := range []any{nil, "dev", "", 1} {
+			args := map[string]any{"text": "x", "profile": "prod"}
+			if confirm != nil {
+				args["confirm_profile"] = confirm
+			}
+			res := call(t, d, "write", args)
+			want := `profile "prod" is protected; repeat its name in argument "confirm_profile" to call "write"`
+			if !res.IsError || text(t, res) != want {
+				t.Errorf("confirm %v: got %v %q", confirm, res.IsError, text(t, res))
+			}
+		}
+		if n := prod.calls.Load(); n != 0 {
+			t.Errorf("upstream calls = %d, want 0", n)
+		}
+	})
+
+	t.Run("forwards a write with confirm and removes the argument", func(t *testing.T) {
+		res := call(t, d, "write", map[string]any{"text": "x", "profile": "prod", "confirm_profile": "prod"})
+		if res.IsError || text(t, res) != "write" {
+			t.Fatalf("got %v %q", res.IsError, text(t, res))
+		}
+		if n := prod.calls.Load(); n != 1 {
+			t.Errorf("upstream calls = %d, want 1", n)
+		}
+		if got := prod.last.Load().(map[string]any); !reflect.DeepEqual(got, map[string]any{"text": "x"}) {
+			t.Errorf("upstream arguments = %v", got)
+		}
+	})
+
+	t.Run("read-only tool needs no confirm", func(t *testing.T) {
+		before := prod.calls.Load()
+		res := call(t, d, "read", map[string]any{"text": "x", "profile": "prod"})
+		if res.IsError || prod.calls.Load() != before+1 {
+			t.Errorf("got %v %q, calls %d", res.IsError, text(t, res), prod.calls.Load())
+		}
+	})
+
+	t.Run("unprotected profile needs no confirm", func(t *testing.T) {
+		res := call(t, d, "write", map[string]any{"text": "x"})
+		if res.IsError || dev.calls.Load() != 1 {
+			t.Errorf("got %v %q, calls %d", res.IsError, text(t, res), dev.calls.Load())
+		}
+		// A confirm value for another profile is removed, not forwarded.
+		call(t, d, "write", map[string]any{"text": "x", "confirm_profile": "other"})
+		if got := dev.last.Load().(map[string]any); !reflect.DeepEqual(got, map[string]any{"text": "x"}) {
+			t.Errorf("upstream arguments = %v", got)
+		}
+	})
+}
+
+func TestProtectedProfilesAddNothingWithoutProtection(t *testing.T) {
+	dev := startUpstream(t, newProtectedUpstream("confirm_profile").Server, nil)
+	cfg := &config.Config{
+		ProfileArg: "profile",
+		ConfirmArg: "confirm_profile",
+		Profiles:   map[string]config.Profile{"dev": httpProfile(dev, nil)},
+	}
+	// With no protected profile, the argument of the upstream is left alone.
+	_, d := startProxy(t, cfg)
+	if res := call(t, d, "write", map[string]any{"profile": "dev", "confirm_profile": "x"}); res.IsError {
+		t.Errorf("got %q", text(t, res))
+	}
+}
+
+func TestProtectedConfirmArgConflict(t *testing.T) {
+	for _, lazy := range []config.Lazy{{}, {Enabled: true, MaxConnected: 1}} {
+		t.Run(fmt.Sprintf("lazy=%v", lazy.Enabled), func(t *testing.T) {
+			dev := startUpstream(t, newProtectedUpstream("confirm_profile").Server, nil)
+			profile := httpProfile(dev, nil)
+			profile.Protected = true
+			cfg := &config.Config{
+				ProfileArg: "profile",
+				ConfirmArg: "confirm_profile",
+				Lazy:       lazy,
+				Profiles:   map[string]config.Profile{"dev": profile},
+			}
+			err := New(cfg, Options{}).Start(context.Background())
+			if err == nil || !strings.Contains(err.Error(), `already has an argument named "confirm_profile"`) {
+				t.Errorf("Start err = %v", err)
+			}
+		})
+	}
+}

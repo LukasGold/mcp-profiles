@@ -114,6 +114,32 @@ func TestWithProfileArg(t *testing.T) {
 		}
 	})
 
+	t.Run("confirm argument", func(t *testing.T) {
+		tools := []*mcp.Tool{base[0], base[1], tool(t, "r", `{"type": "object"}`)}
+		tools[2].Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
+		got, err := WithProfileArg(tools, ProfileArg{Name: "profile", Profiles: []string{"dev"}, Default: "dev", ConfirmName: "confirm_profile"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, wantProp := range []bool{true, true, false} {
+			props := got[i].InputSchema.(map[string]any)["properties"].(map[string]any)
+			prop, has := props["confirm_profile"].(map[string]any)
+			if has != wantProp || (has && (prop["type"] != "string" || prop["description"] != ConfirmDescription)) {
+				t.Errorf("tool %s: confirm property = %v", got[i].Name, props["confirm_profile"])
+			}
+		}
+		if ReadOnly(base[1]) || !ReadOnly(tools[2]) {
+			t.Error("ReadOnly: a tool counts as read-only only with readOnlyHint")
+		}
+	})
+
+	t.Run("confirm conflict", func(t *testing.T) {
+		_, err := WithProfileArg(base, ProfileArg{Name: "profile", Profiles: []string{"dev"}, ConfirmName: "x"})
+		if err == nil || !strings.Contains(err.Error(), `already has an argument named "x"`) {
+			t.Errorf("err = %v", err)
+		}
+	})
+
 	t.Run("conflict", func(t *testing.T) {
 		_, err := WithProfileArg(base, ProfileArg{Name: "x", Profiles: []string{"dev"}})
 		if err == nil || !strings.Contains(err.Error(), `already has an argument named "x"`) {
