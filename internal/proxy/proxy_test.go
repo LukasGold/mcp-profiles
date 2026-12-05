@@ -709,3 +709,50 @@ func TestDisabledProfile(t *testing.T) {
 		t.Errorf("call to disabled and hidden profile = %v %q", res.IsError, text(t, res))
 	}
 }
+
+func TestListProfilesToolDescription(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+	prod := startUpstream(t, newUpstreamServer("prod", false), nil)
+	ref := startUpstream(t, newUpstreamServer("ref", false), nil)
+	listDescription := func(t *testing.T, custom string) string {
+		cfg := &config.Config{
+			ProfileArg:                  "profile",
+			BaseProfile:                 "ref",
+			ListProfilesTool:            "list_profiles",
+			ListProfilesToolDescription: custom,
+			Profiles: map[string]config.Profile{
+				"dev":  {Type: config.TypeHTTP, URL: dev.url, Description: "Development"},
+				"prod": httpProfile(prod, nil),
+				"ref":  {Type: config.TypeHTTP, URL: ref.url, Description: "Reference", Hidden: true},
+			},
+		}
+		_, d := startProxy(t, cfg)
+		res, err := d.session.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range res.Tools {
+			if tool.Name == "list_profiles" {
+				return tool.Description
+			}
+		}
+		t.Fatal("listing tool not found")
+		return ""
+	}
+
+	t.Run("default", func(t *testing.T) {
+		want := "List the profiles that tools can target, with their descriptions and whether each is available."
+		if got := listDescription(t, ""); got != want {
+			t.Errorf("description = %q", got)
+		}
+	})
+	t.Run("placeholder", func(t *testing.T) {
+		got := listDescription(t, "Instances: {profiles}. Pick one.")
+		if want := "Instances: dev (Development); prod. Pick one."; got != want {
+			t.Errorf("description = %q, want %q", got, want)
+		}
+		if strings.Contains(got, "ref") || strings.Contains(got, "Reference") {
+			t.Errorf("hidden profile in description: %q", got)
+		}
+	})
+}
