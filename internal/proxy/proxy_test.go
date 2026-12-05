@@ -622,6 +622,33 @@ func profileEnum(t *testing.T, d *downstream, tool string) []any {
 	return nil
 }
 
+func TestProfileArgDescription(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+	cfg := &config.Config{
+		ProfileArg:            "profile",
+		ProfileArgDescription: "Pick the instance.",
+		DefaultProfile:        "dev",
+		Profiles:              map[string]config.Profile{"dev": httpProfile(dev, nil)},
+	}
+	_, d := startProxy(t, cfg)
+
+	res, err := d.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "echo" {
+			props := tl.InputSchema.(map[string]any)["properties"].(map[string]any)
+			got := props["profile"].(map[string]any)["description"]
+			if got != "Pick the instance." {
+				t.Errorf("profile argument description = %v", got)
+			}
+			return
+		}
+	}
+	t.Fatal("tool echo not found")
+}
+
 func TestHiddenBaseProfile(t *testing.T) {
 	for _, lazy := range []config.Lazy{{}, {Enabled: true, MaxConnected: 1, KeepBase: true}} {
 		t.Run(fmt.Sprintf("lazy=%v", lazy.Enabled), func(t *testing.T) {
