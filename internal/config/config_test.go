@@ -191,3 +191,27 @@ func TestParseHiddenAndDisabled(t *testing.T) {
 		})
 	}
 }
+
+func TestParseProtected(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}, "prod": {"type": "http", "url": "u", "protected": true}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ConfirmArg != "confirm_profile" || c.Profiles["dev"].Protected || !c.Profiles["prod"].Protected || !c.HasProtected() {
+		t.Errorf("unexpected config: %+v", c)
+	}
+	c, err = Parse([]byte(`{"confirmArg": "confirm", `+profiles+`}`), env(nil))
+	if err != nil || c.ConfirmArg != "confirm" {
+		t.Errorf("confirmArg = %q, %v", c.ConfirmArg, err)
+	}
+	_, err = Parse([]byte(`{"profileArg": "p", "confirmArg": "p", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), `confirmArg and profileArg must differ: "p"`) {
+		t.Errorf("err = %v", err)
+	}
+	// The default confirmArg collides with a profileArg of the same name.
+	_, err = Parse([]byte(`{"profileArg": "confirm_profile", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "confirmArg and profileArg must differ") {
+		t.Errorf("err = %v", err)
+	}
+}

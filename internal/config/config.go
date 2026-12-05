@@ -39,6 +39,7 @@ const (
 
 const (
 	defaultProfileArg = "profile"
+	defaultConfirmArg = "confirm_profile"
 	defaultAddr       = "127.0.0.1:8000"
 	defaultPath       = "/mcp"
 	defaultLogLevel   = "info"
@@ -56,6 +57,7 @@ type Config struct {
 	Timeouts         Timeouts           `json:"timeouts"`
 	Lazy             Lazy               `json:"lazy"`
 	ProfileArg       string             `json:"profileArg"`
+	ConfirmArg       string             `json:"confirmArg"`
 	BaseProfile      string             `json:"baseProfile"`
 	DefaultProfile   string             `json:"defaultProfile"`
 	SchemaMismatch   string             `json:"schemaMismatch"`
@@ -109,6 +111,11 @@ func (c *Config) Base() string {
 
 // Callable reports whether clients can call the profile: it is neither hidden nor disabled.
 func (p Profile) Callable() bool { return !p.Hidden && !p.Disabled }
+
+// HasProtected reports whether clients can call a protected profile.
+func (c *Config) HasProtected() bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(c.Profiles)), func(p Profile) bool { return p.Protected && p.Callable() })
+}
 
 // ToleratesMismatch reports whether profiles whose tools differ stay available.
 func (c *Config) ToleratesMismatch() bool {
@@ -164,13 +171,15 @@ type Profile struct {
 	// so that it can serve only as baseProfile.
 	Hidden bool `json:"hidden"`
 	// Disabled keeps the profile from being connected or called.
-	Disabled bool              `json:"disabled"`
-	Type     string            `json:"type"`
-	URL      string            `json:"url"`
-	Headers  map[string]string `json:"headers"`
-	Command  string            `json:"command"`
-	Args     []string          `json:"args"`
-	Env      map[string]string `json:"env"`
+	Disabled bool `json:"disabled"`
+	// Protected makes calls to write tools on the profile require the confirmation argument.
+	Protected bool              `json:"protected"`
+	Type      string            `json:"type"`
+	URL       string            `json:"url"`
+	Headers   map[string]string `json:"headers"`
+	Command   string            `json:"command"`
+	Args      []string          `json:"args"`
+	Env       map[string]string `json:"env"`
 }
 
 // Duration is a time.Duration encoded as a Go duration string such as "30s".
@@ -268,6 +277,9 @@ func (c *Config) applyDefaults() {
 	if c.ProfileArg == "" {
 		c.ProfileArg = defaultProfileArg
 	}
+	if c.ConfirmArg == "" {
+		c.ConfirmArg = defaultConfirmArg
+	}
 	if c.SchemaMismatch == "" {
 		c.SchemaMismatch = SchemaMismatchFail
 	}
@@ -325,6 +337,9 @@ func (c *Config) validate() error {
 	case SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent:
 	default:
 		add("schemaMismatch must be %q, %q or %q: %q", SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent, c.SchemaMismatch)
+	}
+	if c.ConfirmArg == c.ProfileArg {
+		add("confirmArg and profileArg must differ: %q", c.ConfirmArg)
 	}
 	if c.ListProfilesTool != "" && c.ListProfilesTool == c.ReconnectTool {
 		add("listProfilesTool and reconnectTool must differ: %q", c.ListProfilesTool)

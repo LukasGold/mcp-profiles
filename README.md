@@ -110,6 +110,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listen` | `{"type": "stdio"}` | How clients connect (see below) |
 | `profiles` | (required) | Map from profile name to upstream definition |
 | `profileArg` | `"profile"` | Name of the argument added to every tool. Startup fails if it collides with an upstream argument |
+| `confirmArg` | `"confirm_profile"` | Name of the confirmation argument added to the write tools when a callable profile is `protected` (see [Protected profiles](#protected-profiles)). Must differ from `profileArg`. Startup fails if it collides with an upstream argument |
 | `defaultProfile` | none | Profile used when `profile` is omitted. Without it, `profile` is required. Must be neither hidden nor disabled |
 | `baseProfile` | `defaultProfile`, or the first profile name in sorted order that is not disabled | Profile whose tool definitions are exposed, and that the other profiles are compared against. May be hidden, but not disabled |
 | `schemaMismatch` | `"fail"` | `fail`, `warn` or `silent`: what to do when a profile's tools differ from the base profile's (see [Schema mismatches](#schema-mismatches)) |
@@ -135,6 +136,7 @@ Each entry has the same shape as an `.mcp.json` server entry.
 | `description` | all | Description returned by the profile listing tool. Setting it without `listProfilesTool` is an error |
 | `hidden` | all | Hide the profile from clients: it is left out of the `profile` argument and the profile listing, and calls to it fail as an unknown profile. Use it for a `baseProfile` that only provides the tool definitions; it is disconnected once they are read |
 | `disabled` | all | Never connect the profile. It stays in the profile listing as `disabled` with the reason `disabled in config`, but is left out of the `profile` argument, and calls and reconnects fail. With `hidden` too, clients do not see it at all |
+| `protected` | all | Require the confirmation argument for write tools called on the profile (see [Protected profiles](#protected-profiles)). The profile listing shows `protected: true` |
 | `url` / `headers` | `http` | Endpoint, and headers added to every request |
 | `command` / `args` / `env` | `stdio` | Command to start. `env` is added to the proxy's environment |
 
@@ -188,11 +190,20 @@ The tools exposed to clients are the base profile's. `schemaMismatch` decides wh
 
 Tools that only a non-base profile has are not exposed, so they never count as a mismatch with `"warn"` or `"silent"`.
 
+### Protected profiles
+
+With `protected: true` on a profile, a call to a write tool on it must repeat the profile name in the `confirmArg` argument (default `confirm_profile`). Otherwise the call returns an error and does not reach the upstream.
+
+- A tool is read-only only when its annotation `readOnlyHint` is `true`. Every other tool, including one without annotations, is a write tool, so unmarked read tools need the confirmation on protected profiles too.
+- If at least one callable profile is protected, every write tool gets an optional string property `confirmArg`. Read-only tools do not get it. Without protected profiles, the argument does not exist and is not removed from calls.
+- The argument is removed before the call is forwarded, so the upstream never receives it.
+- Limit: the model can fill in the argument itself. It prevents an accidental mix-up of profiles, not a deliberate write. For real protection, use a read-only upstream.
+
 ## Builtin tools
 
 | Tool | Description |
 |---|---|
-| Profile listing (`listProfilesTool`) | Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
+| Profile listing (`listProfilesTool`) | Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, `protected: true` for a protected profile, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
 | Reconnect (`reconnectTool`) | Reconnects a profile, and makes it `active` again if its tools still match the ones seen at startup (or, with `schemaMismatch` `"warn"` or `"silent"`, regardless) |
 
 ## Upstream failures and changes

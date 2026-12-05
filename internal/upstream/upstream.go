@@ -40,7 +40,9 @@ type State struct {
 	Description string `json:"description,omitempty"`
 	Status      Status `json:"status"`
 	Reason      string `json:"reason,omitempty"`
-	Warning     string `json:"warning,omitempty"`
+	// Protected is set for a profile whose write tools need the confirmation argument.
+	Protected bool   `json:"protected,omitempty"`
+	Warning   string `json:"warning,omitempty"`
 	// MismatchedTools lists the tools that cannot be called on this profile, with schemaMismatch "warn".
 	MismatchedTools []toolset.Mismatch `json:"mismatchedTools,omitempty"`
 }
@@ -161,7 +163,7 @@ func (u *Upstream) State() State {
 }
 
 func (u *Upstream) stateLocked() State {
-	s := State{Name: u.name, Description: u.profile.Description, Status: u.status, Reason: u.reason}
+	s := State{Name: u.name, Description: u.profile.Description, Status: u.status, Reason: u.reason, Protected: u.profile.Protected}
 	if len(u.mismatched) > 0 && u.opts.ReportMismatch {
 		s.Warning = mismatchWarning
 		s.MismatchedTools = slices.Clone(u.mismatched)

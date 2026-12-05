@@ -124,7 +124,16 @@ type ProfileArg struct {
 	Default string
 	// ListToolName is the name of the profile listing tool, if exposed.
 	ListToolName string
+	// ConfirmName is the name of the confirmation argument added to every write tool.
+	// Empty adds none.
+	ConfirmName string
 }
+
+// ConfirmDescription is the description of the confirmation argument.
+const ConfirmDescription = "Required when the target profile is protected: repeat the profile name."
+
+// ReadOnly reports whether the tool declares readOnlyHint. A tool without annotations is not read-only.
+func ReadOnly(t *mcp.Tool) bool { return t.Annotations != nil && t.Annotations.ReadOnlyHint }
 
 // Schema returns the JSON Schema of the profile argument.
 func (a ProfileArg) Schema() map[string]any {
@@ -142,8 +151,9 @@ func (a ProfileArg) Schema() map[string]any {
 	}
 }
 
-// WithProfileArg returns copies of tools whose input schemas accept the profile argument.
-// It fails if any tool already has a property with the same name.
+// WithProfileArg returns copies of tools whose input schemas accept the profile argument,
+// and the confirmation argument if arg.ConfirmName is set and the tool is not read-only.
+// It fails if any tool already has a property with one of these names.
 func WithProfileArg(tools []*mcp.Tool, arg ProfileArg) ([]*mcp.Tool, error) {
 	out := make([]*mcp.Tool, 0, len(tools))
 	for _, t := range tools {
@@ -157,6 +167,14 @@ func WithProfileArg(tools []*mcp.Tool, arg ProfileArg) ([]*mcp.Tool, error) {
 		}
 		if _, exists := props[arg.Name]; exists {
 			return nil, fmt.Errorf("tool %q already has an argument named %q; set profileArg to another name", t.Name, arg.Name)
+		}
+		if arg.ConfirmName != "" {
+			if _, exists := props[arg.ConfirmName]; exists {
+				return nil, fmt.Errorf("tool %q already has an argument named %q; set confirmArg to another name", t.Name, arg.ConfirmName)
+			}
+			if !ReadOnly(t) {
+				props[arg.ConfirmName] = map[string]any{"type": "string", "description": ConfirmDescription}
+			}
 		}
 		props[arg.Name] = arg.Schema()
 		schema["properties"] = props
