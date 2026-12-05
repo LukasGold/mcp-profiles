@@ -100,6 +100,20 @@ func TestWithProfileArg(t *testing.T) {
 		}
 	})
 
+	t.Run("custom description", func(t *testing.T) {
+		got, err := WithProfileArg(base, ProfileArg{Name: "profile", Profiles: []string{"dev", "prod"}, Default: "dev", ListToolName: "list_profiles", Description: "Pick the instance."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prop := got[1].InputSchema.(map[string]any)["properties"].(map[string]any)["profile"].(map[string]any)
+		if prop["description"] != "Pick the instance." {
+			t.Errorf("description = %q", prop["description"])
+		}
+		if !reflect.DeepEqual(prop["enum"], []string{"dev", "prod"}) {
+			t.Errorf("enum = %v", prop["enum"])
+		}
+	})
+
 	t.Run("conflict", func(t *testing.T) {
 		_, err := WithProfileArg(base, ProfileArg{Name: "x", Profiles: []string{"dev"}})
 		if err == nil || !strings.Contains(err.Error(), `already has an argument named "x"`) {

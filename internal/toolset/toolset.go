@@ -124,6 +124,8 @@ type ProfileArg struct {
 	Default string
 	// ListToolName is the name of the profile listing tool, if exposed.
 	ListToolName string
+	// Description replaces the generated description of the argument if set.
+	Description string
 }
 
 // Schema returns the JSON Schema of the profile argument.
@@ -134,6 +136,9 @@ func (a ProfileArg) Schema() map[string]any {
 	}
 	if a.ListToolName != "" {
 		desc += fmt.Sprintf(" See %s for details of each profile.", a.ListToolName)
+	}
+	if a.Description != "" {
+		desc = a.Description
 	}
 	return map[string]any{
 		"type":        "string",

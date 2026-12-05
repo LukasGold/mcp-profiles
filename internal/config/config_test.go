@@ -191,3 +191,15 @@ func TestParseHiddenAndDisabled(t *testing.T) {
 		})
 	}
 }
+
+func TestParseProfileArgDescription(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil || c.ProfileArgDescription != "" {
+		t.Errorf("default: %q, %v", c.ProfileArgDescription, err)
+	}
+	c, err = Parse([]byte(`{"profileArgDescription": "Pick the instance.", `+profiles+`}`), env(nil))
+	if err != nil || c.ProfileArgDescription != "Pick the instance." {
+		t.Errorf("profileArgDescription = %q, %v", c.ProfileArgDescription, err)
+	}
+}

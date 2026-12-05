@@ -51,17 +51,18 @@ const (
 
 // Config is the root of the configuration file.
 type Config struct {
-	Listen           Listen             `json:"listen"`
-	Log              Log                `json:"log"`
-	Timeouts         Timeouts           `json:"timeouts"`
-	Lazy             Lazy               `json:"lazy"`
-	ProfileArg       string             `json:"profileArg"`
-	BaseProfile      string             `json:"baseProfile"`
-	DefaultProfile   string             `json:"defaultProfile"`
-	SchemaMismatch   string             `json:"schemaMismatch"`
-	ListProfilesTool string             `json:"listProfilesTool"`
-	ReconnectTool    string             `json:"reconnectTool"`
-	Profiles         map[string]Profile `json:"profiles"`
+	Listen                Listen             `json:"listen"`
+	Log                   Log                `json:"log"`
+	Timeouts              Timeouts           `json:"timeouts"`
+	Lazy                  Lazy               `json:"lazy"`
+	ProfileArg            string             `json:"profileArg"`
+	ProfileArgDescription string             `json:"profileArgDescription"`
+	BaseProfile           string             `json:"baseProfile"`
+	DefaultProfile        string             `json:"defaultProfile"`
+	SchemaMismatch        string             `json:"schemaMismatch"`
+	ListProfilesTool      string             `json:"listProfilesTool"`
+	ReconnectTool         string             `json:"reconnectTool"`
+	Profiles              map[string]Profile `json:"profiles"`
 }
 
 // Listen describes how mcp-profiles accepts connections from clients.

@@ -268,6 +268,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		Profiles:     p.callable,
 		Default:      p.cfg.DefaultProfile,
 		ListToolName: p.cfg.ListProfilesTool,
+		Description:  p.cfg.ProfileArgDescription,
 	})
 	if err != nil {
 		return err
