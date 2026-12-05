@@ -155,12 +155,15 @@ func (p *Proxy) closeHiddenBase() {
 
 // connectAll connects in parallel and returns the base profile's tools once all of them match.
 // Only the base profile and the callable profiles are connected.
+// With unreachableProfiles "disable", a profile other than the base profile that cannot be
+// connected is disabled instead of failing the startup, and is not compared.
 func (p *Proxy) connectAll(ctx context.Context) ([]*mcp.Tool, error) {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
 		tools = map[string][]*mcp.Tool{}
 		errs  []error
+		down  = map[string]bool{}
 	)
 	base := p.baseProfile()
 	connected := p.callable
@@ -173,6 +176,12 @@ func (p *Proxy) connectAll(ctx context.Context) ([]*mcp.Tool, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
+				if name != base && p.cfg.UnreachableProfiles == config.UnreachableDisable {
+					p.logger.Warn("disabled profile", "profile", name, "reason", "connect failed", "error", err)
+					p.upstreams[name].MarkUnreachable(err)
+					down[name] = true
+					return
+				}
 				errs = append(errs, fmt.Errorf("profile %q: %w", name, err))
 				return
 			}
@@ -186,7 +195,7 @@ func (p *Proxy) connectAll(ctx context.Context) ([]*mcp.Tool, error) {
 
 	if !p.cfg.ToleratesMismatch() {
 		for _, name := range connected {
-			if name == base {
+			if name == base || down[name] {
 				continue
 			}
 			diffs, err := toolset.Diff(tools[base], tools[name])
@@ -205,6 +214,9 @@ func (p *Proxy) connectAll(ctx context.Context) ([]*mcp.Tool, error) {
 		u.SetExpected(tools[base])
 	}
 	for _, name := range connected {
+		if down[name] {
+			continue
+		}
 		// With schemaMismatch "warn" or "silent", this records the tools that differ instead of failing.
 		if err := p.upstreams[name].CheckTools(tools[name]); err != nil {
 			return nil, fmt.Errorf("profile %q: %w", name, err)

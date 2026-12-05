@@ -789,3 +789,130 @@ func TestListProfilesToolDescription(t *testing.T) {
 		}
 	})
 }
+
+// startFlakyUpstream serves an upstream that answers 503 until the returned function is called.
+func startFlakyUpstream(t *testing.T, s *mcp.Server) (*upstreamHTTP, func()) {
+	t.Helper()
+	u := &upstreamHTTP{}
+	u.server.Store(s)
+	var up atomic.Bool
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return u.server.Load() },
+		&mcp.StreamableHTTPOptions{Stateless: true})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	u.url = ts.URL
+	return u, func() { up.Store(true) }
+}
+
+func TestUnreachableProfilesDisable(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+	stg, start := startFlakyUpstream(t, newUpstreamServer("stg", false))
+	cfg := &config.Config{
+		ProfileArg:          "profile",
+		DefaultProfile:      "dev",
+		UnreachableProfiles: config.UnreachableDisable,
+		ListProfilesTool:    "list_profiles",
+		ReconnectTool:       "reconnect_profile",
+		Profiles: map[string]config.Profile{
+			"dev": httpProfile(dev, nil),
+			"stg": httpProfile(stg, nil),
+		},
+	}
+	_, d := startProxy(t, cfg)
+
+	if s := listProfiles(t, d)["stg"]; s.Status != "disabled" || !strings.Contains(s.Reason, "connect failed: ") || !strings.Contains(s.Reason, "initialize") {
+		t.Errorf("stg = %+v", s)
+	}
+	if got := text(t, call(t, d, "echo", map[string]any{"text": "hi"})); got != "dev:hi" {
+		t.Errorf("got %q", got)
+	}
+	res := call(t, d, "echo", map[string]any{"text": "hi", "profile": "stg"})
+	if !res.IsError || !strings.Contains(text(t, res), `profile "stg" is disabled: connect failed`) {
+		t.Errorf("call to unreachable profile = %v %q", res.IsError, text(t, res))
+	}
+
+	start()
+	res = call(t, d, "reconnect_profile", map[string]any{"profile": "stg"})
+	if res.IsError {
+		t.Fatalf("reconnect: %q", text(t, res))
+	}
+	if s := listProfiles(t, d)["stg"]; s.Status != "active" {
+		t.Errorf("stg after reconnect = %+v", s)
+	}
+	if got := text(t, call(t, d, "echo", map[string]any{"text": "hi", "profile": "stg"})); got != "stg:hi" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestUnreachableProfileIsCheckedOnReconnect(t *testing.T) {
+	for _, mismatch := range []string{config.SchemaMismatchFail, config.SchemaMismatchWarn} {
+		t.Run(mismatch, func(t *testing.T) {
+			dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+			stg, start := startFlakyUpstream(t, newUpstreamServer("stg", false))
+			cfg := &config.Config{
+				ProfileArg:          "profile",
+				DefaultProfile:      "dev",
+				SchemaMismatch:      mismatch,
+				UnreachableProfiles: config.UnreachableDisable,
+				ListProfilesTool:    "list_profiles",
+				ReconnectTool:       "reconnect_profile",
+				Profiles: map[string]config.Profile{
+					"dev": httpProfile(dev, nil),
+					"stg": httpProfile(stg, nil),
+				},
+			}
+			_, d := startProxy(t, cfg)
+			start()
+			// The upstream now lacks a tool of the base profile.
+			stg.server.Store(mcp.NewServer(&mcp.Implementation{Name: "stg"}, nil))
+			call(t, d, "reconnect_profile", map[string]any{"profile": "stg"})
+			s := listProfiles(t, d)["stg"]
+			switch mismatch {
+			case config.SchemaMismatchFail:
+				if s.Status != "disabled" || !strings.Contains(s.Reason, `tool "echo" is missing`) {
+					t.Errorf("stg = %+v", s)
+				}
+			default:
+				if s.Status != "active" || len(s.MismatchedTools) != 1 || s.MismatchedTools[0].Tool != "echo" {
+					t.Errorf("stg = %+v", s)
+				}
+			}
+		})
+	}
+}
+
+func TestUnreachableProfilesFail(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+	down := config.Profile{Type: config.TypeHTTP, URL: "http://127.0.0.1:1/mcp"}
+	for _, mode := range []string{"", config.UnreachableFail} {
+		cfg := &config.Config{ProfileArg: "profile", UnreachableProfiles: mode, Profiles: map[string]config.Profile{
+			"dev": httpProfile(dev, nil),
+			"stg": down,
+		}}
+		err := New(cfg, Options{}).Start(context.Background())
+		if err == nil || !strings.Contains(err.Error(), `profile "stg"`) {
+			t.Errorf("mode %q: Start err = %v", mode, err)
+		}
+	}
+}
+
+func TestUnreachableBaseProfileIsFatal(t *testing.T) {
+	dev := startUpstream(t, newUpstreamServer("dev", false), nil)
+	down := config.Profile{Type: config.TypeHTTP, URL: "http://127.0.0.1:1/mcp"}
+	for _, mode := range []string{config.UnreachableFail, config.UnreachableDisable} {
+		cfg := &config.Config{ProfileArg: "profile", BaseProfile: "stg", UnreachableProfiles: mode, Profiles: map[string]config.Profile{
+			"dev": httpProfile(dev, nil),
+			"stg": down,
+		}}
+		err := New(cfg, Options{}).Start(context.Background())
+		if err == nil || !strings.Contains(err.Error(), `profile "stg"`) {
+			t.Errorf("mode %q: Start err = %v", mode, err)
+		}
+	}
+}

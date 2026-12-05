@@ -31,6 +31,14 @@ const (
 	SchemaMismatchSilent = "silent"
 )
 
+// Values of unreachableProfiles.
+const (
+	// UnreachableFail fails the startup when an upstream cannot be connected.
+	UnreachableFail = "fail"
+	// UnreachableDisable disables a profile whose upstream cannot be connected at startup, except the base profile.
+	UnreachableDisable = "disable"
+)
+
 // Transport types shared by listen and profile entries.
 const (
 	TypeStdio = "stdio"
@@ -61,6 +69,7 @@ type Config struct {
 	BaseProfile                 string             `json:"baseProfile"`
 	DefaultProfile              string             `json:"defaultProfile"`
 	SchemaMismatch              string             `json:"schemaMismatch"`
+	UnreachableProfiles         string             `json:"unreachableProfiles"`
 	ListProfilesTool            string             `json:"listProfilesTool"`
 	ListProfilesToolDescription string             `json:"listProfilesToolDescription"`
 	ReconnectTool               string             `json:"reconnectTool"`
@@ -274,6 +283,9 @@ func (c *Config) applyDefaults() {
 	if c.SchemaMismatch == "" {
 		c.SchemaMismatch = SchemaMismatchFail
 	}
+	if c.UnreachableProfiles == "" {
+		c.UnreachableProfiles = UnreachableFail
+	}
 }
 
 func (c *Config) validate() error {
@@ -328,6 +340,11 @@ func (c *Config) validate() error {
 	case SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent:
 	default:
 		add("schemaMismatch must be %q, %q or %q: %q", SchemaMismatchFail, SchemaMismatchWarn, SchemaMismatchSilent, c.SchemaMismatch)
+	}
+	switch c.UnreachableProfiles {
+	case UnreachableFail, UnreachableDisable:
+	default:
+		add("unreachableProfiles must be %q or %q: %q", UnreachableFail, UnreachableDisable, c.UnreachableProfiles)
 	}
 	if c.ListProfilesTool != "" && c.ListProfilesTool == c.ReconnectTool {
 		add("listProfilesTool and reconnectTool must differ: %q", c.ListProfilesTool)
