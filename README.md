@@ -115,6 +115,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `baseProfile` | `defaultProfile`, or the first profile name in sorted order that is not disabled | Profile whose tool definitions are exposed, and that the other profiles are compared against. May be hidden, but not disabled |
 | `schemaMismatch` | `"fail"` | `fail`, `warn` or `silent`: what to do when a profile's tools differ from the base profile's (see [Schema mismatches](#schema-mismatches)) |
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
+| `listProfilesToolDescription` | none | Replaces the description of the profile listing tool. `{profiles}` is replaced by `<name> (<description>); <name>; ...` for every profile that is not hidden, in the order of the `profile` enum. A profile without `description` shows its name only. Built once at startup and never shows the status. Setting it without `listProfilesTool` is an error |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
@@ -193,7 +194,7 @@ Tools that only a non-base profile has are not exposed, so they never count as a
 
 | Tool | Description |
 |---|---|
-| Profile listing (`listProfilesTool`) | Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
+| Profile listing (`listProfilesTool`) | Description is configurable with `listProfilesToolDescription`. Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
 | Reconnect (`reconnectTool`) | Reconnects a profile, and makes it `active` again if its tools still match the ones seen at startup (or, with `schemaMismatch` `"warn"` or `"silent"`, regardless) |
 
 ## Upstream failures and changes

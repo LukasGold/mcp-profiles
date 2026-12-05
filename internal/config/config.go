@@ -51,18 +51,19 @@ const (
 
 // Config is the root of the configuration file.
 type Config struct {
-	Listen            Listen             `json:"listen"`
-	Log               Log                `json:"log"`
-	Timeouts          Timeouts           `json:"timeouts"`
-	Lazy              Lazy               `json:"lazy"`
-	ProfileArg        string             `json:"profileArg"`
-	DescriptionPrefix string             `json:"descriptionPrefix"`
-	BaseProfile       string             `json:"baseProfile"`
-	DefaultProfile    string             `json:"defaultProfile"`
-	SchemaMismatch    string             `json:"schemaMismatch"`
-	ListProfilesTool  string             `json:"listProfilesTool"`
-	ReconnectTool     string             `json:"reconnectTool"`
-	Profiles          map[string]Profile `json:"profiles"`
+	Listen                      Listen             `json:"listen"`
+	Log                         Log                `json:"log"`
+	Timeouts                    Timeouts           `json:"timeouts"`
+	Lazy                        Lazy               `json:"lazy"`
+	ProfileArg                  string             `json:"profileArg"`
+	DescriptionPrefix           string             `json:"descriptionPrefix"`
+	BaseProfile                 string             `json:"baseProfile"`
+	DefaultProfile              string             `json:"defaultProfile"`
+	SchemaMismatch              string             `json:"schemaMismatch"`
+	ListProfilesTool            string             `json:"listProfilesTool"`
+	ListProfilesToolDescription string             `json:"listProfilesToolDescription"`
+	ReconnectTool               string             `json:"reconnectTool"`
+	Profiles                    map[string]Profile `json:"profiles"`
 }
 
 // Listen describes how mcp-profiles accepts connections from clients.
@@ -329,6 +330,9 @@ func (c *Config) validate() error {
 	}
 	if c.ListProfilesTool != "" && c.ListProfilesTool == c.ReconnectTool {
 		add("listProfilesTool and reconnectTool must differ: %q", c.ListProfilesTool)
+	}
+	if c.ListProfilesToolDescription != "" && c.ListProfilesTool == "" {
+		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
 	}
 	for name, p := range c.Profiles {
 		if name == "" {

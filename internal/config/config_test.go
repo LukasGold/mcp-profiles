@@ -203,3 +203,15 @@ func TestParseDescriptionPrefix(t *testing.T) {
 		t.Errorf("descriptionPrefix = %q, %v", c.DescriptionPrefix, err)
 	}
 }
+
+func TestParseListProfilesToolDescription(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{"listProfilesTool": "list", "listProfilesToolDescription": "All: {profiles}", `+profiles+`}`), env(nil))
+	if err != nil || c.ListProfilesToolDescription != "All: {profiles}" {
+		t.Errorf("listProfilesToolDescription = %q, %v", c.ListProfilesToolDescription, err)
+	}
+	_, err = Parse([]byte(`{"listProfilesToolDescription": "All: {profiles}", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "listProfilesToolDescription is set but listProfilesTool is not") {
+		t.Errorf("err = %v", err)
+	}
+}

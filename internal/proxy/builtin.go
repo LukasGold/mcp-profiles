@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -15,10 +16,29 @@ type listProfilesResult struct {
 	Profiles       []upstream.State `json:"profiles"`
 }
 
+// profilesPlaceholder is replaced by the profile names and descriptions in listProfilesToolDescription.
+const profilesPlaceholder = "{profiles}"
+
+// listProfilesDescription returns the description of the profile listing tool. With
+// listProfilesToolDescription, it lists every visible profile with its configured description.
+func (p *Proxy) listProfilesDescription() string {
+	if p.cfg.ListProfilesToolDescription == "" {
+		return "List the profiles that tools can target, with their descriptions and whether each is available."
+	}
+	entries := make([]string, 0, len(p.visible))
+	for _, name := range p.visible {
+		if desc := p.cfg.Profiles[name].Description; desc != "" {
+			name += " (" + desc + ")"
+		}
+		entries = append(entries, name)
+	}
+	return strings.ReplaceAll(p.cfg.ListProfilesToolDescription, profilesPlaceholder, strings.Join(entries, "; "))
+}
+
 func (p *Proxy) listProfilesTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        p.cfg.ListProfilesTool,
-		Description: "List the profiles that tools can target, with their descriptions and whether each is available.",
+		Description: p.listProfilesDescription(),
 		InputSchema: map[string]any{"type": "object"},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}
