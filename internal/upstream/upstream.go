@@ -261,6 +261,18 @@ func (u *Upstream) CallTool(ctx context.Context, params *mcp.CallToolParams) (*m
 	return session.CallTool(ctx, params)
 }
 
+// CheckCallable returns the MismatchError that CallTool would return for the tool, without
+// calling the upstream. It returns nil if no mismatch is recorded yet, which in lazy mode
+// is the case until the upstream has connected.
+func (u *Upstream) CheckCallable(tool string) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if slices.ContainsFunc(u.mismatched, func(m toolset.Mismatch) bool { return m.Tool == tool }) {
+		return &MismatchError{Profile: u.name, Tool: tool}
+	}
+	return nil
+}
+
 // acquire returns the session for a call and counts the call as in flight on that session.
 func (u *Upstream) acquire(ctx context.Context) (*mcp.ClientSession, uint64, error) {
 	for {
