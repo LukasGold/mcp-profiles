@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -136,6 +139,8 @@ func TestRefreshToolsFailMode(t *testing.T) {
 		DefaultProfile:   "a",
 		SchemaMismatch:   config.SchemaMismatchFail,
 		RefreshToolsTool: "refresh_tools",
+		ListProfilesTool: "list_profiles",
+		ReconnectTool:    "reconnect_profile",
 		Profiles:         map[string]config.Profile{"a": httpProfile(a, nil), "b": httpProfile(b, nil)},
 	}
 	_, d := startProxy(t, cfg)
@@ -153,6 +158,13 @@ func TestRefreshToolsFailMode(t *testing.T) {
 	}
 	if got := text(t, call(t, d, "extra", map[string]any{"profile": "b"})); got != "extra on b" {
 		t.Errorf("extra = %q", got)
+	}
+
+	// The refused refresh must not have changed the snapshot of b: with the new snapshot,
+	// the reconnect would find b different and disable it.
+	call(t, d, "reconnect_profile", map[string]any{"profile": "b"})
+	if got := statuses(t, d)["b"]; got != "active" {
+		t.Errorf("profile b is %s after a refused refresh and a reconnect", got)
 	}
 
 	// Once the other profile has the same tools, the refresh works.
@@ -215,4 +227,104 @@ func TestRefreshToolsInertWithoutKey(t *testing.T) {
 	if want := []string{"echo", "extra"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
+}
+
+func TestRefreshToolsWarnMode(t *testing.T) {
+	a := startUpstream(t, newRefreshServer("a", false), nil)
+	b := startUpstream(t, newRefreshServer("b", false), nil)
+	cfg := &config.Config{
+		ProfileArg:       "profile",
+		BaseProfile:      "a",
+		DefaultProfile:   "a",
+		SchemaMismatch:   config.SchemaMismatchWarn,
+		RefreshToolsTool: "refresh_tools",
+		ListProfilesTool: "list_profiles",
+		Profiles:         map[string]config.Profile{"a": httpProfile(a, nil), "b": httpProfile(b, nil)},
+	}
+	_, d := startProxy(t, cfg)
+	if got := listProfiles(t, d)["b"].MismatchedTools; len(got) != 0 {
+		t.Fatalf("mismatchedTools before = %+v", got)
+	}
+
+	// Only the base changes, so profile b lacks the new tool.
+	a.server.Store(newRefreshServer("a", true))
+	want := refreshResult{Added: []string{"added"}, Removed: []string{"extra"}, Changed: []string{"echo"}}
+	if got := refreshDiff(t, d); !reflect.DeepEqual(got, want) {
+		t.Fatalf("refresh = %+v, want %+v", got, want)
+	}
+	states := listProfiles(t, d)
+	if got := states["b"].MismatchedTools; len(got) != 1 || got[0].Tool != "added" {
+		t.Errorf("mismatchedTools of b = %+v", got)
+	}
+	if got := states["a"].MismatchedTools; len(got) != 0 {
+		t.Errorf("mismatchedTools of a = %+v", got)
+	}
+	res := call(t, d, "added", map[string]any{"profile": "b"})
+	if !res.IsError || !strings.Contains(text(t, res), "differs from its definition") {
+		t.Errorf("call to the tool that differs on b = %v %q", res.IsError, text(t, res))
+	}
+	if got := text(t, call(t, d, "added", map[string]any{"profile": "a"})); got != "added on a" {
+		t.Errorf("added on a = %q", got)
+	}
+}
+
+func TestRefreshToolsUnreachableDisable(t *testing.T) {
+	a := startUpstream(t, newRefreshServer("a", false), nil)
+	c := startUpstream(t, newRefreshServer("c", false), nil)
+	b, setDown := startTogglableUpstream(t, newRefreshServer("b", false))
+	cfg := &config.Config{
+		ProfileArg:          "profile",
+		BaseProfile:         "a",
+		DefaultProfile:      "a",
+		SchemaMismatch:      config.SchemaMismatchFail,
+		UnreachableProfiles: config.UnreachableDisable,
+		RefreshToolsTool:    "refresh_tools",
+		ListProfilesTool:    "list_profiles",
+		Profiles:            map[string]config.Profile{"a": httpProfile(a, nil), "b": httpProfile(b, nil), "c": httpProfile(c, nil)},
+	}
+	_, d := startProxy(t, cfg)
+	setDown(true)
+
+	// c differs from the new base, so the refresh is refused and b is not disabled.
+	a.server.Store(newRefreshServer("a", true))
+	res := call(t, d, "refresh_tools", nil)
+	if !res.IsError || !strings.Contains(text(t, res), `profile "c": tools differ`) {
+		t.Fatalf("refresh = %v %q", res.IsError, text(t, res))
+	}
+	if got := statuses(t, d); got["b"] != "active" {
+		t.Errorf("statuses after a refused refresh = %v", got)
+	}
+	if names, _ := toolNames(t, d); !reflect.DeepEqual(names, []string{"echo", "extra", "list_profiles", "refresh_tools"}) {
+		t.Errorf("tools after a refused refresh = %v", names)
+	}
+
+	// With c updated too, the refresh succeeds and b, which cannot be read, is disabled.
+	c.server.Store(newRefreshServer("c", true))
+	want := refreshResult{Added: []string{"added"}, Removed: []string{"extra"}, Changed: []string{"echo"}}
+	if got := refreshDiff(t, d); !reflect.DeepEqual(got, want) {
+		t.Errorf("refresh = %+v, want %+v", got, want)
+	}
+	if got := statuses(t, d); got["a"] != "active" || got["b"] != "disabled" || got["c"] != "active" {
+		t.Errorf("statuses after the refresh = %v", got)
+	}
+}
+
+// startTogglableUpstream serves an upstream that answers 503 while down is set.
+func startTogglableUpstream(t *testing.T, s *mcp.Server) (*upstreamHTTP, func(down bool)) {
+	t.Helper()
+	u := &upstreamHTTP{}
+	u.server.Store(s)
+	var down atomic.Bool
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return u.server.Load() },
+		&mcp.StreamableHTTPOptions{Stateless: true})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	u.url = ts.URL
+	return u, down.Store
 }
