@@ -120,6 +120,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
 | `listProfilesToolDescription` | none | Replaces the description of the profile listing tool. `{profiles}` is replaced by `<name> (<description>); <name>; ...` for every profile that is not hidden, in the order of the `profile` enum. A profile without `description` shows its name only. Built once at startup and never shows the status. Setting it without `listProfilesTool` is an error |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
+| `refreshToolsTool` | none | Name of the refresh tool (see [Refreshing tools](#refreshing-tools)). Not exposed if omitted. Must differ from `listProfilesTool` and `reconnectTool`. Startup fails if it collides with an upstream tool |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
 | `lazy` | `false` | Connect upstreams on first use (see [Lazy mode](#lazy-mode)) |
@@ -203,12 +204,32 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 - The argument is removed before the call is forwarded, so the upstream never receives it.
 - Limit: the model can fill in the argument itself. It prevents an accidental mix-up of profiles, not a deliberate write. For real protection, use a read-only upstream.
 
+### Refreshing tools
+
+The tools exposed to clients are read from the base profile at startup. With `refreshToolsTool`, a client can read them again without restarting the proxy, for example after an upstream was updated:
+
+```json
+"refreshToolsTool": "refresh_tools"
+```
+
+- The tool takes no arguments. It reads the tools of the base profile again, builds the exposed tools in the same way as at startup (`profileArg`, `confirmArg`, `descriptionPrefix`, `profileArgDescription`) and replaces them. It returns the names of the tools that were added, removed or changed (a different description, `inputSchema` or annotations), sorted:
+
+```json
+{ "added": ["export_page"], "removed": [], "changed": ["echo"] }
+```
+
+- A hidden base profile, and an idle one in [lazy mode](#lazy-mode), is read over a temporary connection. Its state does not change.
+- Every other profile that is connected is read too, and compared with the new tools as at startup. With `schemaMismatch: "fail"`, any difference makes the refresh fail with an error that names the profiles and the differences, and nothing changes. With `"warn"` or `"silent"`, the differences are recorded as at startup. If a profile cannot be read, the refresh fails, or with `unreachableProfiles: "disable"` the profile becomes `disabled` and the refresh continues. Profiles that are idle or disabled are compared when they connect or reconnect.
+- If any check fails, the exposed tools stay as they were.
+- Limit: the front side is stateless HTTP, so no `notifications/tools/list_changed` reaches a client. A client sees the new list on its next `tools/list`. A client that keeps its own copy of the list must request it again.
+
 ## Builtin tools
 
 | Tool | Description |
 |---|---|
 | Profile listing (`listProfilesTool`) | Description is configurable with `listProfilesToolDescription`. Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, `protected: true` for a protected profile, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
 | Reconnect (`reconnectTool`) | Reconnects a profile, and makes it `active` again if its tools still match the ones seen at startup (or, with `schemaMismatch` `"warn"` or `"silent"`, regardless) |
+| Refresh (`refreshToolsTool`) | Reads the base profile's tools again and replaces the exposed tools. Returns the names of the tools that were `added`, `removed` or `changed` |
 
 ## Upstream failures and changes
 
