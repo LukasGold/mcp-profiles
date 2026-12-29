@@ -59,7 +59,6 @@ func (p *Proxy) handleRefresh(ctx context.Context, _ *mcp.CallToolRequest) (*mcp
 		tools, err := u.ReadTools(ctx)
 		if err != nil {
 			if p.cfg.UnreachableProfiles == config.UnreachableDisable {
-				p.logger.Warn("disabled profile", "profile", name, "reason", "refresh failed", "error", err)
 				down[name] = err
 				continue
 			}
@@ -99,14 +98,14 @@ func (p *Proxy) handleRefresh(ctx context.Context, _ *mcp.CallToolRequest) (*mcp
 
 	// All checks passed. From here on, the refresh is applied.
 	for name, err := range down {
+		p.logger.Warn("disabled profile", "profile", name, "reason", "refresh failed", "error", err)
 		p.upstreams[name].MarkUnreachable(err)
 	}
-	for _, u := range p.upstreams {
-		u.SetExpected(baseTools)
-	}
-	for name, tools := range read {
-		// With schemaMismatch "warn" or "silent", this records the tools that differ instead of failing.
-		if err := p.upstreams[name].CheckTools(tools); err != nil {
+	// This sets the new snapshot and checks every connected profile against it under the
+	// upstream's connect lock, so a profile that connected since the reads above is checked too.
+	// With schemaMismatch "warn" or "silent", differences are recorded instead of failing.
+	for _, name := range p.names {
+		if err := p.upstreams[name].ApplyExpected(ctx, baseTools); err != nil {
 			p.logger.Warn("failed to check tools after a refresh", "profile", name, "error", err)
 		}
 	}
@@ -119,7 +118,7 @@ func (p *Proxy) handleRefresh(ctx context.Context, _ *mcp.CallToolRequest) (*mcp
 		t := byName[name]
 		p.server.AddTool(t, p.forwardTool(t.Name, !toolset.ReadOnly(t)))
 	}
-	p.baseTools, p.exposed = baseTools, exposed
+	p.exposed = exposed
 	return structuredResult(res)
 }
 

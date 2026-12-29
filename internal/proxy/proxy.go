@@ -50,9 +50,8 @@ type Proxy struct {
 
 	inflight inflight
 
-	// refreshMu serializes refreshes and guards baseTools and exposed.
+	// refreshMu serializes refreshes and guards exposed.
 	refreshMu sync.Mutex
-	baseTools []*mcp.Tool // the base profile's tools the server was built from
 	exposed   []*mcp.Tool // the tools registered from the upstreams, with the added arguments
 }
 
@@ -314,7 +313,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	if err != nil {
 		return err
 	}
-	p.baseTools, p.exposed = tools, exposed
+	p.exposed = exposed
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, &mcp.ServerOptions{
 		Logger:                    p.opts.SDKLogger,
