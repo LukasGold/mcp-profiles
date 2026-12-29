@@ -199,3 +199,39 @@ func TestLazyProcessExitDisables(t *testing.T) {
 		t.Error("a disabled lazy profile must not reconnect on its own")
 	}
 }
+
+func TestReadToolsKeepsState(t *testing.T) {
+	ctx := context.Background()
+	u := New("local", stdioProfile(), Options{ConnectTimeout: 10 * time.Second, Lazy: true})
+	t.Cleanup(func() { _ = u.Close() })
+
+	names := func(tools []*mcp.Tool) []string {
+		var out []string
+		for _, tool := range tools {
+			out = append(out, tool.Name)
+		}
+		return out
+	}
+	want := "echo exit sleep"
+
+	// Idle: a temporary session lists the tools and the profile stays idle.
+	tools, err := u.ReadTools(ctx)
+	if err != nil || strings.Join(names(tools), " ") != want {
+		t.Fatalf("idle: %v, %v", names(tools), err)
+	}
+	if s := u.State(); s.Status != StatusIdle {
+		t.Errorf("state after idle read = %+v", s)
+	}
+
+	// Active: the current session is used and stays active.
+	if _, err := u.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tools, err = u.ReadTools(ctx)
+	if err != nil || strings.Join(names(tools), " ") != want {
+		t.Fatalf("active: %v, %v", names(tools), err)
+	}
+	if s := u.State(); s.Status != StatusActive {
+		t.Errorf("state after active read = %+v", s)
+	}
+}

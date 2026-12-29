@@ -205,6 +205,45 @@ func (u *Upstream) SetExpected(tools []*mcp.Tool) {
 // and nil is returned; otherwise it is returned as an error.
 func (u *Upstream) CheckTools(tools []*mcp.Tool) error { return u.checkTools(tools) }
 
+// ReadTools lists the tools of the upstream. It uses the current session if the profile is active.
+// Otherwise it lists them on a temporary session, which is closed again, so that the state of
+// the profile does not change. This covers a hidden base profile and an idle one in lazy mode.
+func (u *Upstream) ReadTools(ctx context.Context) ([]*mcp.Tool, error) {
+	if u.opts.Disabled {
+		return nil, errors.New(reasonDisabledInConfig)
+	}
+	u.reconnectMu.Lock()
+	defer u.reconnectMu.Unlock()
+
+	u.mu.Lock()
+	if u.status == StatusActive && u.session != nil {
+		u.inflight++
+		u.releasePending = false
+		session, gen := u.session, u.gen
+		u.mu.Unlock()
+		defer u.done(gen)
+
+		if u.opts.ConnectTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, u.opts.ConnectTimeout)
+			defer cancel()
+		}
+		tools, err := listTools(ctx, session)
+		if err != nil {
+			return nil, fmt.Errorf("list tools: %w", err)
+		}
+		return tools, nil
+	}
+	u.mu.Unlock()
+
+	session, tools, err := u.dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_ = session.Close()
+	return tools, nil
+}
+
 // Reconnect drops the current connection, connects again and checks the tools against the snapshot.
 func (u *Upstream) Reconnect(ctx context.Context) State {
 	if u.opts.Disabled {
