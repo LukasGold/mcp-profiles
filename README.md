@@ -212,7 +212,7 @@ The tools exposed to clients are read from the base profile at startup. With `re
 "refreshToolsTool": "refresh_tools"
 ```
 
-- The tool takes no arguments. It reads the tools of the base profile again, builds the exposed tools in the same way as at startup (`profileArg`, `confirmArg`, `descriptionPrefix`, `profileArgDescription`) and replaces them. It returns the names of the tools that were added, removed or changed (a different description, `inputSchema` or annotations), sorted:
+- The tool takes no arguments. It reads the tools of the base profile again, builds the exposed tools in the same way as at startup (`profileArg`, `confirmArg`, `descriptionPrefix`, `profileArgDescription`) and replaces them. It returns the names of the tools that were added, removed or changed (any difference in the exposed tool definition counts, for example the description, `inputSchema` or annotations), sorted:
 
 ```json
 { "added": ["export_page"], "removed": [], "changed": ["echo"] }
