@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ const (
 	UnreachableDisable = "disable"
 )
 
+// Values of resources.
+const (
+	// ResourcesNamespaced exposes the resources of all profiles, with the profile name in the URI scheme.
+	ResourcesNamespaced = "namespaced"
+)
+
 // Transport types shared by listen and profile entries.
 const (
 	TypeStdio = "stdio"
@@ -58,6 +65,11 @@ const (
 	defaultMaxConnected = 1
 )
 
+// namespacedProfileName matches the profile names allowed with resources "namespaced": they become
+// part of a URI scheme. "+" is not allowed although a scheme may contain it, because the proxy splits
+// the scheme at the last "+" to find the profile again, so a name containing "+" could not be routed.
+var namespacedProfileName = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+
 // Config is the root of the configuration file.
 type Config struct {
 	Listen                      Listen             `json:"listen"`
@@ -75,6 +87,7 @@ type Config struct {
 	ListProfilesTool            string             `json:"listProfilesTool"`
 	ListProfilesToolDescription string             `json:"listProfilesToolDescription"`
 	ReconnectTool               string             `json:"reconnectTool"`
+	Resources                   string             `json:"resources"`
 	Profiles                    map[string]Profile `json:"profiles"`
 }
 
@@ -367,9 +380,17 @@ func (c *Config) validate() error {
 	if c.ListProfilesToolDescription != "" && c.ListProfilesTool == "" {
 		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
 	}
+	switch c.Resources {
+	case "", ResourcesNamespaced:
+	default:
+		add("resources must be %q or omitted: %q", ResourcesNamespaced, c.Resources)
+	}
 	for name, p := range c.Profiles {
 		if name == "" {
 			add("profiles: profile name must not be empty")
+		}
+		if c.Resources == ResourcesNamespaced && name != "" && !namespacedProfileName.MatchString(name) {
+			add("profiles: name %q is not allowed with resources %q; use only letters, digits, \".\" and \"-\"", name, ResourcesNamespaced)
 		}
 		if p.Description != "" && c.ListProfilesTool == "" {
 			add("profiles.%s.description is set but listProfilesTool is not, so it would never reach the client", name)
