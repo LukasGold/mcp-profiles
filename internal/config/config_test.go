@@ -267,3 +267,23 @@ func TestParseProtected(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestParseRefreshToolsTool(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil || c.RefreshToolsTool != "" {
+		t.Errorf("default: %q, %v", c.RefreshToolsTool, err)
+	}
+	c, err = Parse([]byte(`{"refreshToolsTool": "refresh", `+profiles+`}`), env(nil))
+	if err != nil || c.RefreshToolsTool != "refresh" {
+		t.Errorf("refreshToolsTool = %q, %v", c.RefreshToolsTool, err)
+	}
+	_, err = Parse([]byte(`{"refreshToolsTool": "t", "listProfilesTool": "t", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "refreshToolsTool and listProfilesTool must differ") {
+		t.Errorf("err = %v", err)
+	}
+	_, err = Parse([]byte(`{"refreshToolsTool": "t", "reconnectTool": "t", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "refreshToolsTool and reconnectTool must differ") {
+		t.Errorf("err = %v", err)
+	}
+}

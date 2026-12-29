@@ -75,6 +75,7 @@ type Config struct {
 	ListProfilesTool            string             `json:"listProfilesTool"`
 	ListProfilesToolDescription string             `json:"listProfilesToolDescription"`
 	ReconnectTool               string             `json:"reconnectTool"`
+	RefreshToolsTool            string             `json:"refreshToolsTool"`
 	Profiles                    map[string]Profile `json:"profiles"`
 }
 
@@ -363,6 +364,12 @@ func (c *Config) validate() error {
 	}
 	if c.ListProfilesTool != "" && c.ListProfilesTool == c.ReconnectTool {
 		add("listProfilesTool and reconnectTool must differ: %q", c.ListProfilesTool)
+	}
+	if c.RefreshToolsTool != "" && c.RefreshToolsTool == c.ListProfilesTool {
+		add("refreshToolsTool and listProfilesTool must differ: %q", c.RefreshToolsTool)
+	}
+	if c.RefreshToolsTool != "" && c.RefreshToolsTool == c.ReconnectTool {
+		add("refreshToolsTool and reconnectTool must differ: %q", c.RefreshToolsTool)
 	}
 	if c.ListProfilesToolDescription != "" && c.ListProfilesTool == "" {
 		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
