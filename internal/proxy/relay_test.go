@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/386jp/mcp-profiles/internal/config"
@@ -22,6 +23,8 @@ type relayUpstream struct {
 	*mcp.Server
 	exportText atomic.Value // string, the text returned by the export tools
 	exportErr  atomic.Bool
+	// rpcErr makes the export tools fail with a JSON-RPC error instead of a result.
+	rpcErr atomic.Bool
 
 	mu    sync.Mutex
 	calls map[string]int
@@ -42,6 +45,9 @@ func newRelayUpstream(importTool bool) *relayUpstream {
 				u.mu.Lock()
 				u.calls[params.Name]++
 				u.mu.Unlock()
+				if strings.HasPrefix(params.Name, "export") && u.rpcErr.Load() {
+					return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "SECRET rpc failure"}
+				}
 			}
 			return next(ctx, method, req)
 		}
@@ -132,12 +138,14 @@ func TestRelayPassesOnlyMappedFields(t *testing.T) {
 	if got, want := src.lastArgs("export_page"), map[string]any{"title": "Page"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("source arguments = %v, want %v", got, want)
 	}
-	for _, c := range res.Content {
-		b, _ := json.Marshal(c)
-		for _, secret := range []string{"PKG", "abc", "SECRET"} {
-			if strings.Contains(string(b), secret) {
-				t.Errorf("result contains source value %q: %s", secret, b)
-			}
+	// The whole result, including structuredContent and _meta, must hold no source value.
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"PKG", "abc", "SECRET"} {
+		if strings.Contains(string(b), secret) {
+			t.Errorf("result contains source value %q: %s", secret, b)
 		}
 	}
 
@@ -279,19 +287,22 @@ func TestRelayRefusesBadSourceResult(t *testing.T) {
 		name  string
 		text  string
 		isErr bool
+		rpc   bool
 		want  string
 	}{
-		{"error result", "SECRET failure", true, "returned an error"},
-		{"not JSON", "SECRET text", false, "not a JSON object"},
-		{"JSON array", `["SECRET"]`, false, "not a JSON object"},
-		{"JSON null", `null`, false, "not a JSON object"},
-		{"missing field", `{"package": "SECRET"}`, false, `has no field "sha256"`},
+		{"error result", "SECRET failure", true, false, "returned an error"},
+		{"JSON-RPC error", "", false, true, "failed"},
+		{"not JSON", "SECRET text", false, false, "not a JSON object"},
+		{"JSON array", `["SECRET"]`, false, false, "not a JSON object"},
+		{"JSON null", `null`, false, false, "not a JSON object"},
+		{"missing field", `{"package": "SECRET"}`, false, false, `has no field "sha256"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src, dst := newRelayUpstream(true), newRelayUpstream(true)
 			_, d := startProxy(t, relayConfig(t, src, dst, false))
 			src.exportText.Store(tc.text)
 			src.exportErr.Store(tc.isErr)
+			src.rpcErr.Store(tc.rpc)
 			res := relayCall(t, d, map[string]any{"rule": "copy", "source": "src", "target": "dst"})
 			got := text(t, res)
 			if !res.IsError || !strings.Contains(got, tc.want) || strings.Contains(got, "SECRET") {

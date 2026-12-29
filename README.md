@@ -228,7 +228,7 @@ The tool has the arguments `rule` (enum of the rule names), `source` and `target
 5. It calls `sourceTool` on `source` with `source_args`. It refuses if the call fails or returns an error, if the result has no text content, if the first text content is longer than `relayMaxBytes`, is not a JSON object, or lacks a field named in `fields`.
 6. It sets `target_args[<value>]` to the value of the source result field `<key>` for each `fields` entry, and calls `targetTool` on `target`. A field with the value `null` is passed as `null`. The direction of `fields` is source result field to target argument. The target result is returned unchanged.
 
-- Every refusal is an error result that names the rule, the profiles or tools and the failed check. The source result and its error text are never returned, and the error text of a source is only logged at the `debug` level.
+- Every refusal is an error result that names the rule, the profiles or tools and the failed check. The source result and its error text are never returned. This includes a JSON-RPC error of the source server. Such an error text is only logged at the `debug` level. An error about the state of the source profile, such as `disabled` or a tool that differs, comes from mcp-profiles and is returned.
 - Other target arguments, such as `dry_run`, are passed in `target_args`.
 - Because the relay is a write tool, it has no annotations, and `descriptionPrefix` is not applied.
 - `relayTool` must differ from `listProfilesTool` and `reconnectTool`, and from the name of every upstream tool. `relayMaxBytes` below `65536` is refused at startup.

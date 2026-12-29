@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/386jp/mcp-profiles/internal/config"
 	"github.com/386jp/mcp-profiles/internal/toolset"
+	"github.com/386jp/mcp-profiles/internal/upstream"
 )
 
 // relayTool returns the definition of the relay tool. It is a write tool, so it has no annotations.
@@ -154,7 +156,15 @@ func (p *Proxy) relaySource(ctx context.Context, ruleName string, rule config.Re
 	p.markUsed(source)
 	res, err := p.upstreams[source].CallTool(ctx, &mcp.CallToolParams{Name: rule.SourceTool, Arguments: sourceArgs})
 	if err != nil {
-		return nil, relayRefusal(ruleName, "calling %q on profile %q failed: %v", rule.SourceTool, source, err)
+		// The state of the profile comes from mcp-profiles and is returned. Any other error, such as
+		// a JSON-RPC error of the source server, is only logged, because it could hold source data.
+		var unavailable *upstream.UnavailableError
+		var mismatch *upstream.MismatchError
+		if errors.As(err, &unavailable) || errors.As(err, &mismatch) {
+			return nil, relayRefusal(ruleName, "calling %q on profile %q failed: %v", rule.SourceTool, source, err)
+		}
+		p.logger.Debug("relay source call failed", "rule", ruleName, "profile", source, "error", err)
+		return nil, relayRefusal(ruleName, "calling %q on profile %q failed", rule.SourceTool, source)
 	}
 	var content string
 	var found bool
