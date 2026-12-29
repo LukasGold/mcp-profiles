@@ -47,6 +47,8 @@ type Proxy struct {
 	server   *mcp.Server
 	// confirmName is the confirmation argument, empty if no callable profile is protected.
 	confirmName string
+	// baseTools are the definitions of the base profile by tool name, set once the server is built.
+	baseTools map[string]*mcp.Tool
 
 	inflight inflight
 }
@@ -294,10 +296,15 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		return err
 	}
 	names := toolset.Names(tools)
-	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool} {
+	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool, p.cfg.RelayTool} {
 		if builtin != "" && slices.Contains(names, builtin) {
 			return fmt.Errorf("builtin tool name %q conflicts with an upstream tool", builtin)
 		}
+	}
+
+	p.baseTools = make(map[string]*mcp.Tool, len(tools))
+	for _, t := range tools {
+		p.baseTools[t.Name] = t
 	}
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, &mcp.ServerOptions{
@@ -312,6 +319,9 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	}
 	if p.cfg.ReconnectTool != "" {
 		server.AddTool(p.reconnectTool(), p.track(p.handleReconnect))
+	}
+	if p.cfg.RelayTool != "" {
+		server.AddTool(p.relayTool(), p.track(p.handleRelay))
 	}
 	p.server = server
 	return nil
