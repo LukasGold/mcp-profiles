@@ -120,6 +120,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
 | `listProfilesToolDescription` | none | Replaces the description of the profile listing tool. `{profiles}` is replaced by `<name> (<description>); <name>; ...` for every profile that is not hidden, in the order of the `profile` enum. A profile without `description` shows its name only. Built once at startup and never shows the status. Setting it without `listProfilesTool` is an error |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
+| `resources` | none | `namespaced` exposes the resources of all profiles, with the profile name in the URI scheme (see [Resources](#resources)). Without it, resources are not handled. Profile names are then limited to letters, digits, `.` and `-` |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
 | `lazy` | `false` | Connect upstreams on first use (see [Lazy mode](#lazy-mode)) |
@@ -203,6 +204,17 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 - The argument is removed before the call is forwarded, so the upstream never receives it.
 - Limit: the model can fill in the argument itself. It prevents an accidental mix-up of profiles, not a deliberate write. For real protection, use a read-only upstream.
 
+### Resources
+
+With `resources: "namespaced"`, mcp-profiles lists and reads the resources of the callable profiles. Without the option, the server declares no resources capability and `resources/list` returns an error.
+
+- The profile name is added to the URI scheme with `+`: the resource `file:///docs/a.md` of the profile `dev` is listed as `file+dev:///docs/a.md`. The same applies to the `uriTemplate` of resource templates.
+- `resources/list` and `resources/templates/list` query every callable profile and return all entries in one page, without `nextCursor`. A profile that cannot be queried (disabled, disconnected, upstream error) is skipped and a warning is logged. A profile whose upstream does not support resources adds nothing. A resource whose URI has no valid scheme is left out.
+- `resources/read` takes the profile from the part of the scheme after the last `+`, removes it and forwards the read with the original URI. The `uri` of every content item in the result is rewritten the same way. A URI without a `+<profile>` part, or with an unknown or not callable profile, returns an error that names the URI and the reason, and nothing is sent to an upstream.
+- In tool results, the `uri` of `resource_link` content and of embedded resources is rewritten with the profile that was called, so a client can read it back. Text content is not changed.
+- Profile names may contain only letters, digits, `.` and `-` when this option is set. Other names are refused at startup. A URI scheme can contain `+`, but the profile is found by splitting the scheme at the last `+`, so a profile name that contains `+` could not be routed.
+- Limits: resource subscriptions and `notifications/resources/list_changed` are not supported. Hidden profiles are not listed.
+
 ## Builtin tools
 
 | Tool | Description |
@@ -229,7 +241,7 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 ## Limitations
 
 - Targets MCP specification 2026-07-28. Clients must connect with 2026-07-28. Upstreams on older versions are used on a best-effort basis with a warning, and are not guaranteed to work.
-- Only tools are handled. Resources and prompts are not exposed.
+- Only tools are handled, and resources with [`resources: "namespaced"`](#resources). Prompts are not exposed.
 - OAuth is not supported. For upstreams that require OAuth, put something like [mcp-remote](https://github.com/geelen/mcp-remote) in between as a stdio upstream.
 - The HTTP+SSE transport (`type: "sse"`) is not supported.
 
