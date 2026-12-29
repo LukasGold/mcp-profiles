@@ -120,6 +120,9 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
 | `listProfilesToolDescription` | none | Replaces the description of the profile listing tool. `{profiles}` is replaced by `<name> (<description>); <name>; ...` for every profile that is not hidden, in the order of the `profile` enum. A profile without `description` shows its name only. Built once at startup and never shows the status. Setting it without `listProfilesTool` is an error |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
+| `relayTool` | none | Name of the relay tool (see [Relay tool](#relay-tool)). Not exposed if omitted |
+| `relayRules` | none | Map from rule name to `{"sourceTool", "targetTool", "fields"}`. `fields` maps a top-level field of the source result (key) to an argument of the target tool (value). Required with `relayTool`, an error without it |
+| `relayMaxBytes` | `20000000` | Largest source result text the relay tool passes on, in bytes. At least `65536`. Setting it without `relayTool` is an error |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
 | `lazy` | `false` | Connect upstreams on first use (see [Lazy mode](#lazy-mode)) |
@@ -203,11 +206,40 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 - The argument is removed before the call is forwarded, so the upstream never receives it.
 - Limit: the model can fill in the argument itself. It prevents an accidental mix-up of profiles, not a deliberate write. For real protection, use a read-only upstream.
 
+### Relay tool
+
+With `relayTool`, mcp-profiles can pass data from one profile to another without the data passing through the client. This is meant for large results, such as a package that one profile exports and another imports.
+
+```json
+"relayTool": "relay",
+"relayRules": {
+  "copy_page": {"sourceTool": "export_page", "targetTool": "import_page",
+                "fields": {"package": "package", "sha256": "digest"}}
+},
+"relayMaxBytes": 20000000
+```
+
+The tool has the arguments `rule` (enum of the rule names), `source` and `target` (enum of the callable profiles), `source_args` and `target_args` (objects), and the `confirmArg` argument when a callable profile is protected. A call does the following:
+
+1. It refuses unless `rule` exists, `source` and `target` are callable profiles, `sourceTool` has `readOnlyHint: true` and `targetTool` exists in the base profile's tool definitions.
+2. If the target profile is `protected` and `targetTool` is not read-only, it refuses unless `confirmArg` equals the target profile name. This is the rule of [Protected profiles](#protected-profiles), including for a dry run. `confirmArg` is a top-level argument of the relay tool and is never forwarded; a key of that name inside `target_args` is passed on unchanged. `confirmArg` must not be one of the argument names of the relay tool.
+3. It refuses if `target_args` already has a key that `fields` sets.
+4. It refuses if `targetTool` is already known to differ on the target (see [Schema mismatches](#schema-mismatches)), before it calls the source. With [lazy mode](#lazy-mode), this is known only after the target has connected. Then the source is called once, and the target still receives no request.
+5. It calls `sourceTool` on `source` with `source_args`. It refuses if the call fails or returns an error, if the result has no text content, if the first text content is longer than `relayMaxBytes`, is not a JSON object, or lacks a field named in `fields`.
+6. It sets `target_args[<value>]` to the value of the source result field `<key>` for each `fields` entry, and calls `targetTool` on `target`. A field with the value `null` is passed as `null`. The direction of `fields` is source result field to target argument. The target result is returned unchanged.
+
+- Every refusal is an error result that names the rule, the profiles or tools and the failed check. The source result and its error text are never returned, and the error text of a source is only logged at the `debug` level.
+- Other target arguments, such as `dry_run`, are passed in `target_args`.
+- Because the relay is a write tool, it has no annotations, and `descriptionPrefix` is not applied.
+- `relayTool` must differ from `listProfilesTool` and `reconnectTool`, and from the name of every upstream tool. `relayMaxBytes` below `65536` is refused at startup.
+- Limit: `relayMaxBytes` is checked after the source result was read in full, so it does not bound the memory used for the read.
+
 ## Builtin tools
 
 | Tool | Description |
 |---|---|
 | Profile listing (`listProfilesTool`) | Description is configurable with `listProfilesToolDescription`. Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, `protected: true` for a protected profile, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
+| Relay (`relayTool`) | Calls a read-only source tool on one profile and passes fields of its result to a target tool on another profile, as set in `relayRules`. Returns the target result only (see [Relay tool](#relay-tool)) |
 | Reconnect (`reconnectTool`) | Reconnects a profile, and makes it `active` again if its tools still match the ones seen at startup (or, with `schemaMismatch` `"warn"` or `"silent"`, regardless) |
 
 ## Upstream failures and changes
