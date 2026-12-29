@@ -49,6 +49,11 @@ type Proxy struct {
 	confirmName string
 
 	inflight inflight
+
+	// refreshMu serializes refreshes and guards baseTools and exposed.
+	refreshMu sync.Mutex
+	baseTools []*mcp.Tool // the base profile's tools the server was built from
+	exposed   []*mcp.Tool // the tools registered from the upstreams, with the added arguments
 }
 
 // New creates the upstreams. Nothing is connected until Start.
@@ -276,11 +281,9 @@ func (p *Proxy) markUsed(name string) {
 	}
 }
 
-func (p *Proxy) buildServer(tools []*mcp.Tool) error {
-	// The confirmation argument exists only if a client can call a protected profile.
-	if p.cfg.HasProtected() {
-		p.confirmName = p.cfg.ConfirmArg
-	}
+// exposedTools returns the tools exposed to clients for the base profile's tools.
+// It fails if a tool collides with an added argument or with the name of a builtin tool.
+func (p *Proxy) exposedTools(tools []*mcp.Tool) ([]*mcp.Tool, error) {
 	exposed, err := toolset.WithProfileArg(tools, toolset.ProfileArg{
 		Name:              p.cfg.ProfileArg,
 		Profiles:          p.callable,
@@ -291,14 +294,27 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		ConfirmName:       p.confirmName,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names := toolset.Names(tools)
-	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool} {
+	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool, p.cfg.RefreshToolsTool} {
 		if builtin != "" && slices.Contains(names, builtin) {
-			return fmt.Errorf("builtin tool name %q conflicts with an upstream tool", builtin)
+			return nil, fmt.Errorf("builtin tool name %q conflicts with an upstream tool", builtin)
 		}
 	}
+	return exposed, nil
+}
+
+func (p *Proxy) buildServer(tools []*mcp.Tool) error {
+	// The confirmation argument exists only if a client can call a protected profile.
+	if p.cfg.HasProtected() {
+		p.confirmName = p.cfg.ConfirmArg
+	}
+	exposed, err := p.exposedTools(tools)
+	if err != nil {
+		return err
+	}
+	p.baseTools, p.exposed = tools, exposed
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, &mcp.ServerOptions{
 		Logger:                    p.opts.SDKLogger,
@@ -312,6 +328,9 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	}
 	if p.cfg.ReconnectTool != "" {
 		server.AddTool(p.reconnectTool(), p.track(p.handleReconnect))
+	}
+	if p.cfg.RefreshToolsTool != "" {
+		server.AddTool(p.refreshTool(), p.track(p.handleRefresh))
 	}
 	p.server = server
 	return nil
