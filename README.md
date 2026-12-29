@@ -209,10 +209,11 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 With `resources: "namespaced"`, mcp-profiles lists and reads the resources of the callable profiles. Without the option, the server declares no resources capability and `resources/list` returns an error.
 
 - The profile name is added to the URI scheme with `+`: the resource `file:///docs/a.md` of the profile `dev` is listed as `file+dev:///docs/a.md`. The same applies to the `uriTemplate` of resource templates.
-- `resources/list` and `resources/templates/list` query every callable profile and return all entries in one page, without `nextCursor`. A profile that cannot be queried (disabled, disconnected, upstream error) is skipped and a warning is logged. A profile whose upstream does not support resources adds nothing. A resource whose URI has no valid scheme is left out.
+- `resources/list` and `resources/templates/list` query every callable profile and return all entries in one page, without `nextCursor`. A profile that is disabled in config or hidden is not queried. A callable profile that cannot be queried, for example one disabled after a failure or one whose upstream returns an error, is skipped and a warning is logged. A profile whose upstream does not support resources adds nothing. A resource whose URI has no valid scheme is left out.
 - `resources/read` takes the profile from the part of the scheme after the last `+`, removes it and forwards the read with the original URI. The `uri` of every content item in the result is rewritten the same way. A URI without a `+<profile>` part, or with an unknown or not callable profile, returns an error that names the URI and the reason, and nothing is sent to an upstream.
 - In tool results, the `uri` of `resource_link` content and of embedded resources is rewritten with the profile that was called, so a client can read it back. Text content is not changed.
 - Profile names may contain only letters, digits, `.` and `-` when this option is set. Other names are refused at startup. A URI scheme can contain `+`, but the profile is found by splitting the scheme at the last `+`, so a profile name that contains `+` could not be routed.
+- In [lazy mode](#lazy-mode), each list request connects every callable profile in turn. With a small `maxConnected`, this disconnects the profiles that were connected before.
 - Limits: resource subscriptions and `notifications/resources/list_changed` are not supported. Hidden profiles are not listed.
 
 ## Builtin tools
