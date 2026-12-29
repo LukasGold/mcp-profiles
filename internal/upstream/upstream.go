@@ -261,6 +261,80 @@ func (u *Upstream) CallTool(ctx context.Context, params *mcp.CallToolParams) (*m
 	return session.CallTool(ctx, params)
 }
 
+// withCallTimeout applies CallTimeout to ctx, if set.
+func (u *Upstream) withCallTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if u.opts.CallTimeout > 0 {
+		return context.WithTimeout(ctx, u.opts.CallTimeout)
+	}
+	return ctx, func() {}
+}
+
+// supportsResources reports whether the upstream declared the resources capability.
+func supportsResources(session *mcp.ClientSession) bool {
+	init := session.InitializeResult()
+	return init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil
+}
+
+// ListResources lists all resources of the upstream, over all pages. It returns an empty list
+// without a request if the upstream does not support resources.
+// In lazy mode, an idle upstream is connected first.
+func (u *Upstream) ListResources(ctx context.Context) ([]*mcp.Resource, error) {
+	session, gen, err := u.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer u.done(gen)
+	if !supportsResources(session) {
+		return nil, nil
+	}
+	ctx, cancel := u.withCallTimeout(ctx)
+	defer cancel()
+	var resources []*mcp.Resource
+	for r, err := range session.Resources(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		resources = append(resources, r)
+	}
+	return resources, nil
+}
+
+// ListResourceTemplates lists all resource templates of the upstream, over all pages.
+// It returns an empty list without a request if the upstream does not support resources.
+// In lazy mode, an idle upstream is connected first.
+func (u *Upstream) ListResourceTemplates(ctx context.Context) ([]*mcp.ResourceTemplate, error) {
+	session, gen, err := u.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer u.done(gen)
+	if !supportsResources(session) {
+		return nil, nil
+	}
+	ctx, cancel := u.withCallTimeout(ctx)
+	defer cancel()
+	var templates []*mcp.ResourceTemplate
+	for t, err := range session.ResourceTemplates(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		templates = append(templates, t)
+	}
+	return templates, nil
+}
+
+// ReadResource forwards a resources/read to the upstream. In lazy mode, an idle upstream is connected first.
+func (u *Upstream) ReadResource(ctx context.Context, params *mcp.ReadResourceParams) (*mcp.ReadResourceResult, error) {
+	session, gen, err := u.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer u.done(gen)
+	ctx, cancel := u.withCallTimeout(ctx)
+	defer cancel()
+	return session.ReadResource(ctx, params)
+}
+
 // acquire returns the session for a call and counts the call as in flight on that session.
 func (u *Upstream) acquire(ctx context.Context) (*mcp.ClientSession, uint64, error) {
 	for {
