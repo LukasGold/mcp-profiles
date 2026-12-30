@@ -350,7 +350,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 			Logging:   &mcp.LoggingCapabilities{}, //nolint:staticcheck // deprecated, but part of the default that Capabilities replaces
 			Resources: &mcp.ResourceCapabilities{},
 		}
-		serverOpts.Instructions = namespacedInstructions
+		serverOpts.Instructions = p.namespacedInstructions()
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, serverOpts)
 	if p.resourcesNamespaced() {

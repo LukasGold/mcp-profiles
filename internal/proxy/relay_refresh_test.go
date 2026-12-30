@@ -110,3 +110,16 @@ func TestRefreshRefusesRelayToolNameConflict(t *testing.T) {
 		t.Errorf("relay after the refused refresh: got %v %q, target calls %d", res.IsError, text(t, res), dst.callCount("import_page"))
 	}
 }
+
+// With resources "namespaced", the server instructions say that the relay result is not rewritten.
+func TestNamespacedInstructionsNameRelay(t *testing.T) {
+	srcHTTP := startUpstream(t, newRelayVariant(true, true, ""), nil)
+	cfg := relayRefreshConfig(t, srcHTTP, newRelayUpstream(true))
+	cfg.Resources = config.ResourcesNamespaced
+	_, d := startProxy(t, cfg)
+	got := d.session.InitializeResult().Instructions
+	want := namespacedInstructions + " Exception: the result of relay is not rewritten, including resource_link URIs; its URIs belong to the target profile."
+	if got != want {
+		t.Errorf("instructions = %q, want %q", got, want)
+	}
+}
