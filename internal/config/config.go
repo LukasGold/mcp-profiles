@@ -43,7 +43,10 @@ const (
 // Values of resources.
 const (
 	// ResourcesNamespaced exposes the resources of all profiles, with the profile name in the URI scheme.
+	// It is the default.
 	ResourcesNamespaced = "namespaced"
+	// ResourcesNone exposes no resources and leaves tool results unchanged.
+	ResourcesNone = "none"
 )
 
 // Transport types shared by listen and profile entries.
@@ -313,6 +316,9 @@ func Parse(b []byte, lookupEnv func(string) (string, bool)) (*Config, error) {
 }
 
 func (c *Config) applyDefaults() {
+	if c.Resources == "" {
+		c.Resources = ResourcesNamespaced
+	}
 	if c.Listen.Type == "" {
 		c.Listen.Type = TypeStdio
 	}
@@ -422,9 +428,9 @@ func (c *Config) validate() error {
 	}
 	c.validateRelay(add)
 	switch c.Resources {
-	case "", ResourcesNamespaced:
+	case ResourcesNamespaced, ResourcesNone:
 	default:
-		add("resources must be %q or omitted: %q", ResourcesNamespaced, c.Resources)
+		add("resources must be %q or %q: %q", ResourcesNamespaced, ResourcesNone, c.Resources)
 	}
 	for name, p := range c.Profiles {
 		if name == "" {

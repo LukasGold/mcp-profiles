@@ -208,5 +208,18 @@ func namespaceToolResult(res *mcp.CallToolResult, profile string) {
 	}
 }
 
-// resourcesNamespaced reports whether the resources option is "namespaced".
+// namespacedDescription is appended to the description of every tool with resources "namespaced",
+// because a client or a gateway may not pass the server instructions on to the model.
+const namespacedDescription = `A resource URI without "+<profile>" in its scheme belongs to the called profile; read it as "<scheme>+<profile>:<rest>".`
+
+// uriDescription returns the sentence appended to every tool description, empty without namespacing.
+func (p *Proxy) uriDescription() string {
+	if !p.resourcesNamespaced() {
+		return ""
+	}
+	return namespacedDescription
+}
+
+// resourcesNamespaced reports whether the resources option is "namespaced". Parse sets it by default;
+// a Config built in code without it has no resources.
 func (p *Proxy) resourcesNamespaced() bool { return p.cfg.Resources == config.ResourcesNamespaced }

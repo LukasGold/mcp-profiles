@@ -293,6 +293,7 @@ func (p *Proxy) exposedTools(tools []*mcp.Tool) ([]*mcp.Tool, error) {
 		Default:           p.cfg.DefaultProfile,
 		ListToolName:      p.cfg.ListProfilesTool,
 		DescriptionPrefix: p.cfg.DescriptionPrefix,
+		DescriptionSuffix: p.uriDescription(),
 		Description:       p.cfg.ProfileArgDescription,
 		ConfirmName:       p.confirmName,
 	})
