@@ -110,7 +110,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listen` | `{"type": "stdio"}` | How clients connect (see below) |
 | `profiles` | (required) | Map from profile name to upstream definition |
 | `profileArg` | `"profile"` | Name of the argument added to every tool. Startup fails if it collides with an upstream argument |
-| `descriptionPrefix` | none | Text prepended verbatim to the description of every tool from the upstreams. The builtin tools are not changed |
+| `descriptionPrefix` | none | Text prepended verbatim to the description of every tool from the upstreams. The builtin tools are not changed. With [namespaced resources](#resources), a sentence about resource URIs is also appended |
 | `profileArgDescription` | none | Replaces the generated description of the `profile` argument. The `enum` is unchanged |
 | `confirmArg` | `"confirm_profile"` | Name of the confirmation argument added to the write tools when a callable profile is `protected` (see [Protected profiles](#protected-profiles)). Must differ from `profileArg`. Startup fails if it collides with an upstream argument |
 | `defaultProfile` | none | Profile used when `profile` is omitted. Without it, `profile` is required. Must be neither hidden nor disabled |
@@ -120,7 +120,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `listProfilesTool` | none | Name of the profile listing tool. Not exposed if omitted |
 | `listProfilesToolDescription` | none | Replaces the description of the profile listing tool. `{profiles}` is replaced by `<name> (<description>); <name>; ...` for every profile that is not hidden, in the order of the `profile` enum. A profile without `description` shows its name only. Built once at startup and never shows the status. Setting it without `listProfilesTool` is an error |
 | `reconnectTool` | none | Name of the reconnect tool. Not exposed if omitted |
-| `resources` | none | `namespaced` exposes the resources of all profiles, with the profile name in the URI scheme (see [Resources](#resources)). Without it, resources are not handled. Profile names are then limited to lowercase letters, digits, `.` and `-` |
+| `resources` | `"namespaced"` | `namespaced` exposes the resources of all profiles, with the profile name in the URI scheme (see [Resources](#resources)). Profile names are then limited to lowercase letters, digits, `.` and `-`. `none` exposes no resources and leaves tool results and descriptions unchanged |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
 | `lazy` | `false` | Connect upstreams on first use (see [Lazy mode](#lazy-mode)) |
@@ -206,7 +206,9 @@ With `protected: true` on a profile, a call to a write tool on it must repeat th
 
 ### Resources
 
-With `resources: "namespaced"`, mcp-profiles lists and reads the resources of the callable profiles. Without the option, the server declares no resources capability and `resources/list` returns an error.
+By default (`resources: "namespaced"`), mcp-profiles lists and reads the resources of the callable profiles, as a client could with the MCP server itself. With `resources: "none"`, the server declares no resources capability, `resources/list` returns an error, and tool results and descriptions are not changed.
+
+The default changed from no resources to `"namespaced"`. A config with a profile name that has uppercase letters or characters other than letters, digits, `.` and `-` now fails at startup. Rename the profile, or set `resources: "none"`.
 
 - The profile name is added to the URI scheme with `+`: the resource `file:///docs/a.md` of the profile `dev` is listed as `file+dev:///docs/a.md`. The same applies to the `uriTemplate` of resource templates.
 - `resources/list` and `resources/templates/list` query every callable profile and return all entries in one page, without `nextCursor`. A profile that is disabled in config or hidden is not queried. A callable profile that cannot be queried, for example one disabled after a failure or one whose upstream returns an error, is skipped and a warning is logged. A profile whose upstream does not support resources adds nothing. A resource whose URI has no valid scheme is left out.
@@ -214,7 +216,7 @@ With `resources: "namespaced"`, mcp-profiles lists and reads the resources of th
 - In tool results, the `uri` of `resource_link` content and of embedded resources is rewritten with the profile that was called, so a client can read it back. Text content is not changed.
 - Profile names may contain only lowercase letters, digits, `.` and `-` when this option is set. Other names are refused at startup. A URI scheme can contain `+`, but the profile is found by splitting the scheme at the last `+`, so a profile name that contains `+` could not be routed. URI schemes are case-insensitive (RFC 3986), so a client or gateway may lowercase the scheme, and a profile name with uppercase letters could then not be routed.
 - In [lazy mode](#lazy-mode), each list request connects every callable profile in turn. With a small `maxConnected`, this disconnects the profiles that were connected before.
-- The server instructions in the `initialize` result state this rule. They also say that a URI without `+<profile>` in the text or JSON of a tool result belongs to the profile that the call targeted. mcp-profiles does not rewrite URIs inside text or `structuredContent`. Whether a client or a gateway such as ToolHive vMCP passes the instructions on to the model is not verified.
+- The server instructions in the `initialize` result state this rule. They also say that a URI without `+<profile>` in the text or JSON of a tool result belongs to the profile that the call targeted. mcp-profiles does not rewrite URIs inside text or `structuredContent`. Whether a client or a gateway such as ToolHive vMCP passes the instructions on to the model is not verified, so every tool description also ends with this sentence: `A resource URI without "+<profile>" in its scheme belongs to the called profile; read it as "<scheme>+<profile>:<rest>".`
 - Limits: resource subscriptions and `notifications/resources/list_changed` are not supported. Hidden profiles are not listed.
 
 ## Builtin tools
@@ -243,7 +245,7 @@ With `resources: "namespaced"`, mcp-profiles lists and reads the resources of th
 ## Limitations
 
 - Targets MCP specification 2026-07-28. Clients must connect with 2026-07-28. Upstreams on older versions are used on a best-effort basis with a warning, and are not guaranteed to work.
-- Only tools are handled, and resources with [`resources: "namespaced"`](#resources). Prompts are not exposed.
+- Tools and [resources](#resources) are handled. Prompts are not exposed.
 - OAuth is not supported. For upstreams that require OAuth, put something like [mcp-remote](https://github.com/geelen/mcp-remote) in between as a stdio upstream.
 - The HTTP+SSE transport (`type: "sse"`) is not supported.
 

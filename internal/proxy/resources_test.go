@@ -76,6 +76,9 @@ func TestResourcesNamespaced(t *testing.T) {
 	if caps := d.session.InitializeResult().Capabilities; caps.Resources == nil || caps.Logging == nil {
 		t.Errorf("capabilities = %+v, want resources and logging", caps)
 	}
+	if got := toolDescription(t, d, "link"); got != namespacedDescription {
+		t.Errorf("link description = %q, want %q", got, namespacedDescription)
+	}
 	if got := d.session.InitializeResult().Instructions; got != namespacedInstructions || !strings.Contains(got, `"<scheme>+P:<rest>"`) {
 		t.Errorf("instructions = %q", got)
 	}
@@ -206,7 +209,7 @@ func TestResourcesSkipDisabledProfile(t *testing.T) {
 }
 
 func TestResourcesInertWithoutOption(t *testing.T) {
-	cfg, ups := resourceConfig(t, "")
+	cfg, ups := resourceConfig(t, config.ResourcesNone)
 	_, d := startProxy(t, cfg)
 
 	if caps := d.session.InitializeResult().Capabilities; caps.Resources != nil {
@@ -214,6 +217,9 @@ func TestResourcesInertWithoutOption(t *testing.T) {
 	}
 	if got := d.session.InitializeResult().Instructions; got != "" {
 		t.Errorf("instructions = %q, want none", got)
+	}
+	if got := toolDescription(t, d, "link"); got != "" {
+		t.Errorf("link description = %q, want none", got)
 	}
 	for _, err := range d.session.Resources(context.Background(), nil) {
 		if err == nil {
@@ -233,4 +239,20 @@ func TestResourcesInertWithoutOption(t *testing.T) {
 			t.Errorf("%s reads = %d", name, n)
 		}
 	}
+}
+
+// toolDescription returns the description of the exposed tool name.
+func toolDescription(t *testing.T, d *downstream, name string) string {
+	t.Helper()
+	res, err := d.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == name {
+			return tool.Description
+		}
+	}
+	t.Fatalf("tool %q not listed", name)
+	return ""
 }

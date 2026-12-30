@@ -126,6 +126,9 @@ type ProfileArg struct {
 	ListToolName string
 	// DescriptionPrefix is prepended to the description of every tool.
 	DescriptionPrefix string
+	// DescriptionSuffix is appended to the description of every tool, after a space if the
+	// description is not empty.
+	DescriptionSuffix string
 	// Description replaces the generated description of the argument if set.
 	Description string
 	// ConfirmName is the name of the confirmation argument added to every write tool.
@@ -192,7 +195,14 @@ func WithProfileArg(tools []*mcp.Tool, arg ProfileArg) ([]*mcp.Tool, error) {
 
 		c := *t
 		c.InputSchema = schema
-		c.Description = arg.DescriptionPrefix + c.Description
+		desc := c.Description
+		if arg.DescriptionSuffix != "" {
+			if desc != "" {
+				desc += " "
+			}
+			desc += arg.DescriptionSuffix
+		}
+		c.Description = arg.DescriptionPrefix + desc
 		out = append(out, &c)
 	}
 	return out, nil

@@ -168,3 +168,20 @@ func TestMismatched(t *testing.T) {
 		t.Errorf("Mismatched = %v, want %v", got, want)
 	}
 }
+
+func TestWithProfileArgDescriptionAffixes(t *testing.T) {
+	tools := []*mcp.Tool{{Name: "a", Description: "Does a."}, {Name: "b"}}
+	out, err := WithProfileArg(tools, ProfileArg{Name: "profile", Profiles: []string{"dev"}, DescriptionPrefix: "[x] ", DescriptionSuffix: "Read URIs."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out[0].Description; got != "[x] Does a. Read URIs." {
+		t.Errorf("a: %q", got)
+	}
+	if got := out[1].Description; got != "[x] Read URIs." {
+		t.Errorf("b: %q", got)
+	}
+	if tools[0].Description != "Does a." {
+		t.Errorf("input changed: %q", tools[0].Description)
+	}
+}
