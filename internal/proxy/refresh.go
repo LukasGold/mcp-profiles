@@ -109,6 +109,8 @@ func (p *Proxy) handleRefresh(ctx context.Context, _ *mcp.CallToolRequest) (*mcp
 			p.logger.Warn("failed to check tools after a refresh", "profile", name, "error", err)
 		}
 	}
+	// The relay tool checks readOnlyHint and the existence of its tools in these definitions.
+	p.setBaseTools(baseTools)
 	p.server.RemoveTools(res.Removed...)
 	byName := map[string]*mcp.Tool{}
 	for _, t := range exposed {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -47,8 +48,9 @@ type Proxy struct {
 	server   *mcp.Server
 	// confirmName is the confirmation argument, empty if no callable profile is protected.
 	confirmName string
-	// baseTools are the definitions of the base profile by tool name, set once the server is built.
-	baseTools map[string]*mcp.Tool
+	// baseTools are the definitions of the base profile by tool name, which the relay tool checks.
+	// They are set when the server is built and replaced by a refresh.
+	baseTools atomic.Pointer[map[string]*mcp.Tool]
 
 	inflight inflight
 
@@ -306,6 +308,25 @@ func (p *Proxy) exposedTools(tools []*mcp.Tool) ([]*mcp.Tool, error) {
 	return exposed, nil
 }
 
+// setBaseTools records the base profile's tool definitions for the relay tool.
+func (p *Proxy) setBaseTools(tools []*mcp.Tool) {
+	m := make(map[string]*mcp.Tool, len(tools))
+	for _, t := range tools {
+		m[t.Name] = t
+	}
+	p.baseTools.Store(&m)
+}
+
+// baseTool returns the base profile's definition of the tool.
+func (p *Proxy) baseTool(name string) (*mcp.Tool, bool) {
+	m := p.baseTools.Load()
+	if m == nil {
+		return nil, false
+	}
+	t, ok := (*m)[name]
+	return t, ok
+}
+
 func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	// The confirmation argument exists only if a client can call a protected profile.
 	if p.cfg.HasProtected() {
@@ -317,10 +338,7 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	}
 	p.exposed = exposed
 
-	p.baseTools = make(map[string]*mcp.Tool, len(tools))
-	for _, t := range tools {
-		p.baseTools[t.Name] = t
-	}
+	p.setBaseTools(tools)
 
 	serverOpts := &mcp.ServerOptions{
 		Logger:                    p.opts.SDKLogger,

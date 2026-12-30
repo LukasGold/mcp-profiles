@@ -103,11 +103,11 @@ func (p *Proxy) handleRelay(ctx context.Context, req *mcp.CallToolRequest) (*mcp
 		return relayRefusal(ruleName, "argument %q must be an object", "target_args"), nil
 	}
 
-	sourceDef, ok := p.baseTools[rule.SourceTool]
+	sourceDef, ok := p.baseTool(rule.SourceTool)
 	if !ok || !toolset.ReadOnly(sourceDef) {
 		return relayRefusal(ruleName, "source tool %q is not a read-only tool", rule.SourceTool), nil
 	}
-	targetDef, ok := p.baseTools[rule.TargetTool]
+	targetDef, ok := p.baseTool(rule.TargetTool)
 	if !ok {
 		return relayRefusal(ruleName, "target tool %q does not exist", rule.TargetTool), nil
 	}

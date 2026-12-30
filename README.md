@@ -123,7 +123,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `relayTool` | none | Name of the relay tool (see [Relay tool](#relay-tool)). Not exposed if omitted |
 | `relayRules` | none | Map from rule name to `{"sourceTool", "targetTool", "fields"}`. `fields` maps a top-level field of the source result (key) to an argument of the target tool (value). Required with `relayTool`, an error without it |
 | `relayMaxBytes` | `20000000` | Largest source result text the relay tool passes on, in bytes. At least `65536`. Setting it without `relayTool` is an error |
-| `refreshToolsTool` | none | Name of the refresh tool (see [Refreshing tools](#refreshing-tools)). Not exposed if omitted. Must differ from `listProfilesTool` and `reconnectTool`. Startup fails if it collides with an upstream tool |
+| `refreshToolsTool` | none | Name of the refresh tool (see [Refreshing tools](#refreshing-tools)). Not exposed if omitted. Must differ from `listProfilesTool`, `reconnectTool` and `relayTool`. Startup fails if it collides with an upstream tool |
 | `resources` | none | `namespaced` exposes the resources of all profiles, with the profile name in the URI scheme (see [Resources](#resources)). Without it, resources are not handled. Profile names are then limited to lowercase letters, digits, `.` and `-` |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
@@ -233,7 +233,7 @@ The tool has the arguments `rule` (enum of the rule names), `source` and `target
 - Every refusal is an error result that names the rule, the profiles or tools and the failed check. The source result and its error text are never returned. This includes a JSON-RPC error of the source server. Such an error text is only logged at the `debug` level. An error about the state of the source profile, such as `disabled` or a tool that differs, comes from mcp-profiles and is returned.
 - Other target arguments, such as `dry_run`, are passed in `target_args`.
 - Because the relay is a write tool, it has no annotations, and `descriptionPrefix` is not applied.
-- `relayTool` must differ from `listProfilesTool` and `reconnectTool`, and from the name of every upstream tool. `relayMaxBytes` below `65536` is refused at startup.
+- `relayTool` must differ from `listProfilesTool`, `reconnectTool` and `refreshToolsTool`, and from the name of every upstream tool. `relayMaxBytes` below `65536` is refused at startup.
 - Limit: `relayMaxBytes` is checked after the source result was read in full, so it does not bound the memory used for the read.
 
 ### Refreshing tools
@@ -253,6 +253,7 @@ The tools exposed to clients are read from the base profile at startup. With `re
 - A hidden base profile, and an idle one in [lazy mode](#lazy-mode), is read over a temporary connection. Its state does not change.
 - Every other profile that is connected is read too, and compared with the new tools as at startup. With `schemaMismatch: "fail"`, any difference makes the refresh fail with an error that names the profiles and the differences, and nothing changes. With `"warn"` or `"silent"`, the differences are recorded as at startup. If a profile cannot be read, the refresh fails, or with `unreachableProfiles: "disable"` the profile becomes `disabled` and the refresh continues. Profiles that are idle or disabled are compared when they connect or reconnect.
 - If any check fails, the exposed tools stay as they were.
+- With [`relayTool`](#relay-tool), a refresh also replaces the base tool definitions that the relay tool checks: `readOnlyHint` of `sourceTool` and the existence of `targetTool`. A new upstream tool with the name of a builtin tool, including the relay tool, makes the refresh fail. The relay tool itself does not depend on the base tools and does not change.
 - Limit: the front side is stateless HTTP, so no `notifications/tools/list_changed` reaches a client. A client sees the new list on its next `tools/list`. A client that keeps its own copy of the list must request it again.
 
 ### Resources
