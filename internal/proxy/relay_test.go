@@ -28,6 +28,8 @@ type relayUpstream struct {
 	// importErr makes import_page return an error result, importRPCErr a JSON-RPC error.
 	importErr    atomic.Bool
 	importRPCErr atomic.Bool
+	// importLink makes import_page return a resource_link.
+	importLink atomic.Bool
 
 	mu    sync.Mutex
 	calls map[string]int
@@ -72,6 +74,9 @@ func newRelayUpstream(importTool bool) *relayUpstream {
 		}
 		if u.importErr.Load() {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "import failed"}}, IsError: true}, nil
+		}
+		if u.importLink.Load() {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ResourceLink{URI: "wiki://page/1", Name: "page"}}}, nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "imported"}}}, nil
 	}

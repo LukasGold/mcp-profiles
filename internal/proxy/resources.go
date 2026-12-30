@@ -185,13 +185,12 @@ const namespacedInstructions = "Resource URIs carry the profile after \"+\" in t
 	"read it as \"<scheme>+P:<rest>\" with that profile P."
 
 // namespacedInstructions returns the server instructions with resources "namespaced". The relay
-// result is returned unchanged, so its URIs are not rewritten and belong to the target profile.
+// call targets two profiles, so the instructions name the one its result belongs to.
 func (p *Proxy) namespacedInstructions() string {
 	if p.cfg.RelayTool == "" {
 		return namespacedInstructions
 	}
-	return namespacedInstructions + fmt.Sprintf(" Exception: the result of %s is not rewritten, including resource_link URIs; "+
-		"its URIs belong to the target profile.", p.cfg.RelayTool)
+	return namespacedInstructions + fmt.Sprintf(" For %s, URIs in its result belong to the target profile.", p.cfg.RelayTool)
 }
 
 // namespaceToolResult rewrites the resource URIs in the content of a tool result, in place.
@@ -211,6 +210,9 @@ func namespaceToolResult(res *mcp.CallToolResult, profile string) {
 // namespacedDescription is appended to the description of every tool with resources "namespaced",
 // because a client or a gateway may not pass the server instructions on to the model.
 const namespacedDescription = `A resource URI without "+<profile>" in its scheme belongs to the called profile; read it as "<scheme>+<profile>:<rest>".`
+
+// relayURIDescription is appended to the relay tool description with resources "namespaced".
+const relayURIDescription = `A resource URI without "+<profile>" in its scheme belongs to the target profile.`
 
 // uriDescription returns the sentence appended to every tool description, empty without namespacing.
 func (p *Proxy) uriDescription() string {

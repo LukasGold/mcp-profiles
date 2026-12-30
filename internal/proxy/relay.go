@@ -34,12 +34,16 @@ func (p *Proxy) relayTool() *mcp.Tool {
 	if p.confirmName != "" {
 		props[p.confirmName] = map[string]any{"type": "string", "description": toolset.ConfirmDescription}
 	}
+	description := "Call a read-only source tool on the source profile and pass fields of its result to a target tool on the target profile, " +
+		"without the result passing through the client. The text of the source result must be a JSON object. " +
+		"For each field of the rule, the value of that source result field is set as the target argument. " +
+		"The source result is never returned; the result of the target tool is. Rules: " + strings.Join(entries, "; ") + "."
+	if p.resourcesNamespaced() {
+		description += " " + relayURIDescription
+	}
 	return &mcp.Tool{
-		Name: p.cfg.RelayTool,
-		Description: "Call a read-only source tool on the source profile and pass fields of its result to a target tool on the target profile, " +
-			"without the result passing through the client. The text of the source result must be a JSON object. " +
-			"For each field of the rule, the value of that source result field is set as the target argument. " +
-			"The source result is never returned; the result of the target tool is. Rules: " + strings.Join(entries, "; ") + ".",
+		Name:        p.cfg.RelayTool,
+		Description: description,
 		InputSchema: map[string]any{
 			"type":       "object",
 			"properties": props,
@@ -146,6 +150,9 @@ func (p *Proxy) handleRelay(ctx context.Context, req *mcp.CallToolRequest) (*mcp
 		if strings.HasPrefix(k, reservedMetaPrefix) {
 			delete(res.Meta, k)
 		}
+	}
+	if p.resourcesNamespaced() {
+		namespaceToolResult(res, target)
 	}
 	return res, nil
 }

@@ -111,15 +111,46 @@ func TestRefreshRefusesRelayToolNameConflict(t *testing.T) {
 	}
 }
 
-// With resources "namespaced", the server instructions say that the relay result is not rewritten.
+// With resources "namespaced", the server instructions say that relay result URIs belong to the target.
 func TestNamespacedInstructionsNameRelay(t *testing.T) {
 	srcHTTP := startUpstream(t, newRelayVariant(true, true, ""), nil)
 	cfg := relayRefreshConfig(t, srcHTTP, newRelayUpstream(true))
 	cfg.Resources = config.ResourcesNamespaced
 	_, d := startProxy(t, cfg)
 	got := d.session.InitializeResult().Instructions
-	want := namespacedInstructions + " Exception: the result of relay is not rewritten, including resource_link URIs; its URIs belong to the target profile."
+	want := namespacedInstructions + " For relay, URIs in its result belong to the target profile."
 	if got != want {
 		t.Errorf("instructions = %q, want %q", got, want)
+	}
+}
+
+// With resources "namespaced", the relay rewrites resource_link URIs of the target result to the target
+// profile, and its description ends with the URI sentence. With "none", both stay unchanged.
+func TestRelayNamespacesTargetResult(t *testing.T) {
+	for _, tc := range []struct {
+		resources, wantURI string
+		wantSuffix         bool
+	}{
+		{config.ResourcesNamespaced, "wiki+dst://page/1", true},
+		{config.ResourcesNone, "wiki://page/1", false},
+	} {
+		t.Run(tc.resources, func(t *testing.T) {
+			src, dst := newRelayUpstream(true), newRelayUpstream(true)
+			dst.importLink.Store(true)
+			cfg := relayConfig(t, src, dst, false)
+			cfg.Resources = tc.resources
+			_, d := startProxy(t, cfg)
+			res := relayCall(t, d, map[string]any{"rule": "copy", "source": "src", "target": "dst"})
+			if res.IsError || len(res.Content) != 1 {
+				t.Fatalf("got %v %+v", res.IsError, res.Content)
+			}
+			link, ok := res.Content[0].(*mcp.ResourceLink)
+			if !ok || link.URI != tc.wantURI {
+				t.Errorf("content = %+v, want resource_link %q", res.Content[0], tc.wantURI)
+			}
+			if got := strings.HasSuffix(toolDescription(t, d, "relay"), " "+relayURIDescription); got != tc.wantSuffix {
+				t.Errorf("relay description ends with the URI sentence = %v, want %v", got, tc.wantSuffix)
+			}
+		})
 	}
 }
