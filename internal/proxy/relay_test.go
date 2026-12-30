@@ -25,6 +25,9 @@ type relayUpstream struct {
 	exportErr  atomic.Bool
 	// rpcErr makes the export tools fail with a JSON-RPC error instead of a result.
 	rpcErr atomic.Bool
+	// importErr makes import_page return an error result, importRPCErr a JSON-RPC error.
+	importErr    atomic.Bool
+	importRPCErr atomic.Bool
 
 	mu    sync.Mutex
 	calls map[string]int
@@ -45,6 +48,9 @@ func newRelayUpstream(importTool bool) *relayUpstream {
 				u.mu.Lock()
 				u.calls[params.Name]++
 				u.mu.Unlock()
+				if params.Name == "import_page" && u.importRPCErr.Load() {
+					return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "import rejected"}
+				}
 				if strings.HasPrefix(params.Name, "export") && u.rpcErr.Load() {
 					return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "SECRET rpc failure"}
 				}
@@ -63,6 +69,9 @@ func newRelayUpstream(importTool bool) *relayUpstream {
 			res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: u.exportText.Load().(string)}}}
 			res.IsError = u.exportErr.Load()
 			return res, nil
+		}
+		if u.importErr.Load() {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "import failed"}}, IsError: true}, nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "imported"}}}, nil
 	}
@@ -426,4 +435,35 @@ func findTool(t *testing.T, d *downstream, name string) *mcp.Tool {
 	}
 	t.Fatalf("tool %q is not listed", name)
 	return nil
+}
+
+// The target result is returned unchanged (spec 2.1 step 5), also when it is an error. A transport or
+// JSON-RPC error of the target is returned with its text. The import_page contract keeps slot content
+// and base64 out of its results. A change to this behaviour must change this test.
+func TestRelayReturnsTargetErrorsUnchanged(t *testing.T) {
+	t.Run("error result", func(t *testing.T) {
+		src, dst := newRelayUpstream(true), newRelayUpstream(true)
+		_, d := startProxy(t, relayConfig(t, src, dst, false))
+		dst.importErr.Store(true)
+		res := relayCall(t, d, map[string]any{"rule": "copy", "source": "src", "target": "dst"})
+		if !res.IsError || text(t, res) != "import failed" {
+			t.Errorf("got %v %q", res.IsError, text(t, res))
+		}
+		if n := dst.callCount("import_page"); n != 1 {
+			t.Errorf("target calls = %d, want 1", n)
+		}
+	})
+	t.Run("JSON-RPC error", func(t *testing.T) {
+		src, dst := newRelayUpstream(true), newRelayUpstream(true)
+		_, d := startProxy(t, relayConfig(t, src, dst, false))
+		dst.importRPCErr.Store(true)
+		res := relayCall(t, d, map[string]any{"rule": "copy", "source": "src", "target": "dst"})
+		want := `profile "dst": calling "tools/call": import rejected`
+		if !res.IsError || text(t, res) != want {
+			t.Errorf("got %v %q, want %q", res.IsError, text(t, res), want)
+		}
+		if n := dst.callCount("import_page"); n != 1 {
+			t.Errorf("target calls = %d, want 1", n)
+		}
+	})
 }
