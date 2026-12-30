@@ -2,7 +2,9 @@ package upstream
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +199,81 @@ func TestLazyProcessExitDisables(t *testing.T) {
 	}
 	if _, err := u.CallTool(context.Background(), &mcp.CallToolParams{Name: "echo"}); err == nil {
 		t.Error("a disabled lazy profile must not reconnect on its own")
+	}
+}
+
+func TestReadToolsKeepsState(t *testing.T) {
+	ctx := context.Background()
+	u := New("local", stdioProfile(), Options{ConnectTimeout: 10 * time.Second, Lazy: true})
+	t.Cleanup(func() { _ = u.Close() })
+
+	names := func(tools []*mcp.Tool) []string {
+		var out []string
+		for _, tool := range tools {
+			out = append(out, tool.Name)
+		}
+		return out
+	}
+	want := "echo exit sleep"
+
+	// Idle: a temporary session lists the tools and the profile stays idle.
+	tools, err := u.ReadTools(ctx)
+	if err != nil || strings.Join(names(tools), " ") != want {
+		t.Fatalf("idle: %v, %v", names(tools), err)
+	}
+	if s := u.State(); s.Status != StatusIdle {
+		t.Errorf("state after idle read = %+v", s)
+	}
+
+	// Active: the current session is used and stays active.
+	if _, err := u.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tools, err = u.ReadTools(ctx)
+	if err != nil || strings.Join(names(tools), " ") != want {
+		t.Fatalf("active: %v, %v", names(tools), err)
+	}
+	if s := u.State(); s.Status != StatusActive {
+		t.Errorf("state after active read = %+v", s)
+	}
+}
+
+func TestApplyExpected(t *testing.T) {
+	ctx := context.Background()
+	for _, tolerate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tolerate=%v", tolerate), func(t *testing.T) {
+			u := New("local", stdioProfile(), Options{ConnectTimeout: 10 * time.Second, TolerateMismatch: tolerate, ReportMismatch: true})
+			t.Cleanup(func() { _ = u.Close() })
+			tools, err := u.Connect(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.SetExpected(tools)
+
+			// The same snapshot changes nothing.
+			if err := u.ApplyExpected(ctx, tools); err != nil || u.State().Status != StatusActive {
+				t.Fatalf("same snapshot: %v, %+v", err, u.State())
+			}
+
+			// The new snapshot has a tool that the upstream lacks.
+			changed := append(slices.Clone(tools), &mcp.Tool{Name: "gone", InputSchema: map[string]any{"type": "object"}})
+			err = u.ApplyExpected(ctx, changed)
+			s := u.State()
+			if tolerate {
+				if err != nil || s.Status != StatusActive {
+					t.Fatalf("tolerated: %v, %+v", err, s)
+				}
+				if len(s.MismatchedTools) != 1 || s.MismatchedTools[0].Tool != "gone" {
+					t.Errorf("mismatchedTools = %+v", s.MismatchedTools)
+				}
+				if _, err := u.CallTool(ctx, &mcp.CallToolParams{Name: "gone"}); err == nil {
+					t.Error("call to the tool that differs was not rejected")
+				}
+				return
+			}
+			if err == nil || s.Status != StatusDisabled || !strings.Contains(s.Reason, `tool "gone" is missing`) {
+				t.Errorf("fail mode: err = %v, state = %+v", err, s)
+			}
+		})
 	}
 }

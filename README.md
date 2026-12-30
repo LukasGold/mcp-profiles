@@ -123,6 +123,7 @@ mcp-profiles is configured entirely by a JSON file. Its path is read from the `M
 | `relayTool` | none | Name of the relay tool (see [Relay tool](#relay-tool)). Not exposed if omitted |
 | `relayRules` | none | Map from rule name to `{"sourceTool", "targetTool", "fields"}`. `fields` maps a top-level field of the source result (key) to an argument of the target tool (value). Required with `relayTool`, an error without it |
 | `relayMaxBytes` | `20000000` | Largest source result text the relay tool passes on, in bytes. At least `65536`. Setting it without `relayTool` is an error |
+| `refreshToolsTool` | none | Name of the refresh tool (see [Refreshing tools](#refreshing-tools)). Not exposed if omitted. Must differ from `listProfilesTool` and `reconnectTool`. Startup fails if it collides with an upstream tool |
 | `log` | `{"level": "info", "format": "text"}` | `level` is `debug` / `info` / `warn` / `error`; `format` is `text` / `json`. Logs always go to stderr |
 | `timeouts` | see below | Go duration strings (`30s`, `2m`). `0s` means no timeout |
 | `lazy` | `false` | Connect upstreams on first use (see [Lazy mode](#lazy-mode)) |
@@ -234,6 +235,25 @@ The tool has the arguments `rule` (enum of the rule names), `source` and `target
 - `relayTool` must differ from `listProfilesTool` and `reconnectTool`, and from the name of every upstream tool. `relayMaxBytes` below `65536` is refused at startup.
 - Limit: `relayMaxBytes` is checked after the source result was read in full, so it does not bound the memory used for the read.
 
+### Refreshing tools
+
+The tools exposed to clients are read from the base profile at startup. With `refreshToolsTool`, a client can read them again without restarting the proxy, for example after an upstream was updated:
+
+```json
+"refreshToolsTool": "refresh_tools"
+```
+
+- The tool takes no arguments. It reads the tools of the base profile again, builds the exposed tools in the same way as at startup (`profileArg`, `confirmArg`, `descriptionPrefix`, `profileArgDescription`) and replaces them. It returns the names of the tools that were added, removed or changed (any difference in the exposed tool definition counts, for example the description, `inputSchema` or annotations), sorted:
+
+```json
+{ "added": ["export_page"], "removed": [], "changed": ["echo"] }
+```
+
+- A hidden base profile, and an idle one in [lazy mode](#lazy-mode), is read over a temporary connection. Its state does not change.
+- Every other profile that is connected is read too, and compared with the new tools as at startup. With `schemaMismatch: "fail"`, any difference makes the refresh fail with an error that names the profiles and the differences, and nothing changes. With `"warn"` or `"silent"`, the differences are recorded as at startup. If a profile cannot be read, the refresh fails, or with `unreachableProfiles: "disable"` the profile becomes `disabled` and the refresh continues. Profiles that are idle or disabled are compared when they connect or reconnect.
+- If any check fails, the exposed tools stay as they were.
+- Limit: the front side is stateless HTTP, so no `notifications/tools/list_changed` reaches a client. A client sees the new list on its next `tools/list`. A client that keeps its own copy of the list must request it again.
+
 ## Builtin tools
 
 | Tool | Description |
@@ -241,6 +261,7 @@ The tool has the arguments `rule` (enum of the rule names), `source` and `target
 | Profile listing (`listProfilesTool`) | Description is configurable with `listProfilesToolDescription`. Returns each profile's name, `description`, status (`active` / `idle` / `reconnecting` / `disabled`), the reason it was disabled, `protected: true` for a protected profile, and with `schemaMismatch: "warn"`, a warning and the tools that differ |
 | Relay (`relayTool`) | Calls a read-only source tool on one profile and passes fields of its result to a target tool on another profile, as set in `relayRules`. Returns the target result only (see [Relay tool](#relay-tool)) |
 | Reconnect (`reconnectTool`) | Reconnects a profile, and makes it `active` again if its tools still match the ones seen at startup (or, with `schemaMismatch` `"warn"` or `"silent"`, regardless) |
+| Refresh (`refreshToolsTool`) | Reads the base profile's tools again and replaces the exposed tools. Returns the names of the tools that were `added`, `removed` or `changed` |
 
 ## Upstream failures and changes
 

@@ -280,6 +280,11 @@ func TestStartFails(t *testing.T) {
 			want: `builtin tool name "echo" conflicts`,
 		},
 		{
+			name: "refresh tool conflict",
+			cfg:  &config.Config{ProfileArg: "profile", RefreshToolsTool: "echo", Profiles: map[string]config.Profile{"dev": httpProfile(dev, nil)}},
+			want: `builtin tool name "echo" conflicts`,
+		},
+		{
 			name: "missing header",
 			cfg: &config.Config{ProfileArg: "profile", Profiles: map[string]config.Profile{
 				"dev": httpProfile(startUpstream(t, newUpstreamServer("dev", false), map[string]string{"X-Key": "k"}), nil),

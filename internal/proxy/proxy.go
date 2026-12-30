@@ -51,6 +51,10 @@ type Proxy struct {
 	baseTools map[string]*mcp.Tool
 
 	inflight inflight
+
+	// refreshMu serializes refreshes and guards exposed.
+	refreshMu sync.Mutex
+	exposed   []*mcp.Tool // the tools registered from the upstreams, with the added arguments
 }
 
 // New creates the upstreams. Nothing is connected until Start.
@@ -278,11 +282,9 @@ func (p *Proxy) markUsed(name string) {
 	}
 }
 
-func (p *Proxy) buildServer(tools []*mcp.Tool) error {
-	// The confirmation argument exists only if a client can call a protected profile.
-	if p.cfg.HasProtected() {
-		p.confirmName = p.cfg.ConfirmArg
-	}
+// exposedTools returns the tools exposed to clients for the base profile's tools.
+// It fails if a tool collides with an added argument or with the name of a builtin tool.
+func (p *Proxy) exposedTools(tools []*mcp.Tool) ([]*mcp.Tool, error) {
 	exposed, err := toolset.WithProfileArg(tools, toolset.ProfileArg{
 		Name:              p.cfg.ProfileArg,
 		Profiles:          p.callable,
@@ -293,14 +295,27 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		ConfirmName:       p.confirmName,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names := toolset.Names(tools)
-	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool, p.cfg.RelayTool} {
+	for _, builtin := range []string{p.cfg.ListProfilesTool, p.cfg.ReconnectTool, p.cfg.RelayTool, p.cfg.RefreshToolsTool} {
 		if builtin != "" && slices.Contains(names, builtin) {
-			return fmt.Errorf("builtin tool name %q conflicts with an upstream tool", builtin)
+			return nil, fmt.Errorf("builtin tool name %q conflicts with an upstream tool", builtin)
 		}
 	}
+	return exposed, nil
+}
+
+func (p *Proxy) buildServer(tools []*mcp.Tool) error {
+	// The confirmation argument exists only if a client can call a protected profile.
+	if p.cfg.HasProtected() {
+		p.confirmName = p.cfg.ConfirmArg
+	}
+	exposed, err := p.exposedTools(tools)
+	if err != nil {
+		return err
+	}
+	p.exposed = exposed
 
 	p.baseTools = make(map[string]*mcp.Tool, len(tools))
 	for _, t := range tools {
@@ -322,6 +337,9 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 	}
 	if p.cfg.RelayTool != "" {
 		server.AddTool(p.relayTool(), p.track(p.handleRelay))
+	}
+	if p.cfg.RefreshToolsTool != "" {
+		server.AddTool(p.refreshTool(), p.track(p.handleRefresh))
 	}
 	p.server = server
 	return nil
