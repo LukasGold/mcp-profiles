@@ -285,7 +285,7 @@ func TestParseResources(t *testing.T) {
 }
 
 func TestParseResourcesProfileName(t *testing.T) {
-	for _, name := range []string{"a_b", "a+b", "a b", "a:b"} {
+	for _, name := range []string{"a_b", "a+b", "a b", "a:b", "Test-1", "dEv"} {
 		profiles := `"profiles": {"` + name + `": {"type": "http", "url": "u"}}`
 		if _, err := Parse([]byte(`{`+profiles+`}`), env(nil)); err != nil {
 			t.Errorf("%q without resources: %v", name, err)
@@ -295,7 +295,7 @@ func TestParseResourcesProfileName(t *testing.T) {
 			t.Errorf("%q namespaced: err = %v", name, err)
 		}
 	}
-	_, err := Parse([]byte(`{"resources": "namespaced", "profiles": {"Test-1.b": {"type": "http", "url": "u"}}}`), env(nil))
+	_, err := Parse([]byte(`{"resources": "namespaced", "profiles": {"test-1.b": {"type": "http", "url": "u"}}}`), env(nil))
 	if err != nil {
 		t.Errorf("valid name: %v", err)
 	}

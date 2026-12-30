@@ -68,7 +68,9 @@ const (
 // namespacedProfileName matches the profile names allowed with resources "namespaced": they become
 // part of a URI scheme. "+" is not allowed although a scheme may contain it, because the proxy splits
 // the scheme at the last "+" to find the profile again, so a name containing "+" could not be routed.
-var namespacedProfileName = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+// Uppercase letters are not allowed because URI schemes are case-insensitive (RFC 3986): a client or
+// gateway that lowercases the scheme would otherwise route to no profile.
+var namespacedProfileName = regexp.MustCompile(`^[a-z0-9.-]+$`)
 
 // Config is the root of the configuration file.
 type Config struct {
@@ -390,7 +392,7 @@ func (c *Config) validate() error {
 			add("profiles: profile name must not be empty")
 		}
 		if c.Resources == ResourcesNamespaced && name != "" && !namespacedProfileName.MatchString(name) {
-			add("profiles: name %q is not allowed with resources %q; use only letters, digits, \".\" and \"-\"", name, ResourcesNamespaced)
+			add("profiles: name %q is not allowed with resources %q; use only lowercase letters, digits, \".\" and \"-\"", name, ResourcesNamespaced)
 		}
 		if p.Description != "" && c.ListProfilesTool == "" {
 			add("profiles.%s.description is set but listProfilesTool is not, so it would never reach the client", name)
