@@ -176,6 +176,14 @@ func namespaceContents(c *mcp.ResourceContents, profile string) *mcp.ResourceCon
 	return &out
 }
 
+// namespacedInstructions are the server instructions with resources "namespaced". They tell a client
+// how to read a resource URI that a tool returned as plain text or JSON, which is not rewritten.
+const namespacedInstructions = "Resource URIs carry the profile after \"+\" in the URI scheme: the resource " +
+	"\"<scheme>:<rest>\" of profile P is listed and read as \"<scheme>+P:<rest>\". " +
+	"resource_link and embedded resource URIs in tool results already have this form. " +
+	"A URI without \"+<profile>\" in the text or JSON of a tool result belongs to the profile that the call targeted; " +
+	"read it as \"<scheme>+P:<rest>\" with that profile P."
+
 // namespaceToolResult rewrites the resource URIs in the content of a tool result, in place.
 func namespaceToolResult(res *mcp.CallToolResult, profile string) {
 	for _, c := range res.Content {

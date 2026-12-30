@@ -76,6 +76,9 @@ func TestResourcesNamespaced(t *testing.T) {
 	if caps := d.session.InitializeResult().Capabilities; caps.Resources == nil || caps.Logging == nil {
 		t.Errorf("capabilities = %+v, want resources and logging", caps)
 	}
+	if got := d.session.InitializeResult().Instructions; got != namespacedInstructions || !strings.Contains(got, `"<scheme>+P:<rest>"`) {
+		t.Errorf("instructions = %q", got)
+	}
 
 	t.Run("resources/list", func(t *testing.T) {
 		var got []string
@@ -208,6 +211,9 @@ func TestResourcesInertWithoutOption(t *testing.T) {
 
 	if caps := d.session.InitializeResult().Capabilities; caps.Resources != nil {
 		t.Errorf("resources capability = %+v, want none", caps.Resources)
+	}
+	if got := d.session.InitializeResult().Instructions; got != "" {
+		t.Errorf("instructions = %q, want none", got)
 	}
 	for _, err := range d.session.Resources(context.Background(), nil) {
 		if err == nil {
