@@ -326,6 +326,11 @@ func TestParseRefreshToolsTool(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "refreshToolsTool and reconnectTool must differ") {
 		t.Errorf("err = %v", err)
 	}
+	rules := `"relayRules": {"copy": {"sourceTool": "e", "targetTool": "i", "fields": {"a": "a"}}}`
+	_, err = Parse([]byte(`{"refreshToolsTool": "t", "relayTool": "t", `+rules+`, `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "refreshToolsTool and relayTool must differ") {
+		t.Errorf("err = %v", err)
+	}
 }
 
 func TestParseResources(t *testing.T) {

@@ -414,6 +414,9 @@ func (c *Config) validate() error {
 	if c.RefreshToolsTool != "" && c.RefreshToolsTool == c.ReconnectTool {
 		add("refreshToolsTool and reconnectTool must differ: %q", c.RefreshToolsTool)
 	}
+	if c.RefreshToolsTool != "" && c.RefreshToolsTool == c.RelayTool {
+		add("refreshToolsTool and relayTool must differ: %q", c.RefreshToolsTool)
+	}
 	if c.ListProfilesToolDescription != "" && c.ListProfilesTool == "" {
 		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
 	}
