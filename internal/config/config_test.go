@@ -327,3 +327,36 @@ func TestParseRefreshToolsTool(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestParseResources(t *testing.T) {
+	const profiles = `"profiles": {"test-a": {"type": "http", "url": "u"}}`
+	c, err := Parse([]byte(`{`+profiles+`}`), env(nil))
+	if err != nil || c.Resources != "" {
+		t.Errorf("default: %q, %v", c.Resources, err)
+	}
+	c, err = Parse([]byte(`{"resources": "namespaced", `+profiles+`}`), env(nil))
+	if err != nil || c.Resources != ResourcesNamespaced {
+		t.Errorf("resources = %q, %v", c.Resources, err)
+	}
+	_, err = Parse([]byte(`{"resources": "all", `+profiles+`}`), env(nil))
+	if err == nil || !strings.Contains(err.Error(), "resources must be") {
+		t.Errorf("invalid value: err = %v", err)
+	}
+}
+
+func TestParseResourcesProfileName(t *testing.T) {
+	for _, name := range []string{"a_b", "a+b", "a b", "a:b", "Test-1", "dEv"} {
+		profiles := `"profiles": {"` + name + `": {"type": "http", "url": "u"}}`
+		if _, err := Parse([]byte(`{`+profiles+`}`), env(nil)); err != nil {
+			t.Errorf("%q without resources: %v", name, err)
+		}
+		_, err := Parse([]byte(`{"resources": "namespaced", `+profiles+`}`), env(nil))
+		if err == nil || !strings.Contains(err.Error(), "is not allowed with resources") {
+			t.Errorf("%q namespaced: err = %v", name, err)
+		}
+	}
+	_, err := Parse([]byte(`{"resources": "namespaced", "profiles": {"test-1.b": {"type": "http", "url": "u"}}}`), env(nil))
+	if err != nil {
+		t.Errorf("valid name: %v", err)
+	}
+}

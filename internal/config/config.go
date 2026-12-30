@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ const (
 	UnreachableDisable = "disable"
 )
 
+// Values of resources.
+const (
+	// ResourcesNamespaced exposes the resources of all profiles, with the profile name in the URI scheme.
+	ResourcesNamespaced = "namespaced"
+)
+
 // Transport types shared by listen and profile entries.
 const (
 	TypeStdio = "stdio"
@@ -62,6 +69,13 @@ const (
 	minRelayMaxBytes = 64 << 10
 )
 
+// namespacedProfileName matches the profile names allowed with resources "namespaced": they become
+// part of a URI scheme. "+" is not allowed although a scheme may contain it, because the proxy splits
+// the scheme at the last "+" to find the profile again, so a name containing "+" could not be routed.
+// Uppercase letters are not allowed because URI schemes are case-insensitive (RFC 3986): a client or
+// gateway that lowercases the scheme would otherwise route to no profile.
+var namespacedProfileName = regexp.MustCompile(`^[a-z0-9.-]+$`)
+
 // RelayArgs are the argument names of the relay tool. confirmArg must not be one of them.
 var RelayArgs = []string{"rule", "source", "source_args", "target", "target_args"}
 
@@ -83,6 +97,7 @@ type Config struct {
 	ListProfilesToolDescription string               `json:"listProfilesToolDescription"`
 	ReconnectTool               string               `json:"reconnectTool"`
 	RefreshToolsTool            string               `json:"refreshToolsTool"`
+	Resources                   string               `json:"resources"`
 	RelayTool                   string               `json:"relayTool"`
 	RelayRules                  map[string]RelayRule `json:"relayRules"`
 	// RelayMaxBytes is a pointer so that an explicit 0 is refused instead of replaced by the default.
@@ -403,9 +418,17 @@ func (c *Config) validate() error {
 		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
 	}
 	c.validateRelay(add)
+	switch c.Resources {
+	case "", ResourcesNamespaced:
+	default:
+		add("resources must be %q or omitted: %q", ResourcesNamespaced, c.Resources)
+	}
 	for name, p := range c.Profiles {
 		if name == "" {
 			add("profiles: profile name must not be empty")
+		}
+		if c.Resources == ResourcesNamespaced && name != "" && !namespacedProfileName.MatchString(name) {
+			add("profiles: name %q is not allowed with resources %q; use only lowercase letters, digits, \".\" and \"-\"", name, ResourcesNamespaced)
 		}
 		if p.Description != "" && c.ListProfilesTool == "" {
 			add("profiles.%s.description is set but listProfilesTool is not, so it would never reach the client", name)

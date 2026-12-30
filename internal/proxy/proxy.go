@@ -322,10 +322,21 @@ func (p *Proxy) buildServer(tools []*mcp.Tool) error {
 		p.baseTools[t.Name] = t
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, &mcp.ServerOptions{
+	serverOpts := &mcp.ServerOptions{
 		Logger:                    p.opts.SDKLogger,
 		SupportedProtocolVersions: []string{upstream.ModernProtocolVersion},
-	})
+	}
+	if p.resourcesNamespaced() {
+		// A non-nil Capabilities replaces the default {"logging":{}}, so keep logging.
+		serverOpts.Capabilities = &mcp.ServerCapabilities{
+			Logging:   &mcp.LoggingCapabilities{}, //nolint:staticcheck // deprecated, but part of the default that Capabilities replaces
+			Resources: &mcp.ResourceCapabilities{},
+		}
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-profiles", Version: p.opts.Version}, serverOpts)
+	if p.resourcesNamespaced() {
+		server.AddReceivingMiddleware(p.namespacedResources)
+	}
 	for _, t := range exposed {
 		server.AddTool(t, p.forwardTool(t.Name, !toolset.ReadOnly(t)))
 	}
@@ -405,6 +416,9 @@ func (p *Proxy) forwardTool(name string, write bool) mcp.ToolHandler {
 			if strings.HasPrefix(k, reservedMetaPrefix) {
 				delete(res.Meta, k)
 			}
+		}
+		if p.resourcesNamespaced() {
+			namespaceToolResult(res, profile)
 		}
 		return res, nil
 	})
