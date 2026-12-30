@@ -56,26 +56,54 @@ const (
 	defaultShutdown   = 10 * time.Second
 
 	defaultMaxConnected = 1
+
+	defaultRelayMaxBytes = 20_000_000
+	// minRelayMaxBytes is the smallest accepted relayMaxBytes.
+	minRelayMaxBytes = 64 << 10
 )
+
+// RelayArgs are the argument names of the relay tool. confirmArg must not be one of them.
+var RelayArgs = []string{"rule", "source", "source_args", "target", "target_args"}
 
 // Config is the root of the configuration file.
 type Config struct {
-	Listen                      Listen             `json:"listen"`
-	Log                         Log                `json:"log"`
-	Timeouts                    Timeouts           `json:"timeouts"`
-	Lazy                        Lazy               `json:"lazy"`
-	ProfileArg                  string             `json:"profileArg"`
-	ConfirmArg                  string             `json:"confirmArg"`
-	ProfileArgDescription       string             `json:"profileArgDescription"`
-	DescriptionPrefix           string             `json:"descriptionPrefix"`
-	BaseProfile                 string             `json:"baseProfile"`
-	DefaultProfile              string             `json:"defaultProfile"`
-	SchemaMismatch              string             `json:"schemaMismatch"`
-	UnreachableProfiles         string             `json:"unreachableProfiles"`
-	ListProfilesTool            string             `json:"listProfilesTool"`
-	ListProfilesToolDescription string             `json:"listProfilesToolDescription"`
-	ReconnectTool               string             `json:"reconnectTool"`
-	Profiles                    map[string]Profile `json:"profiles"`
+	Listen                      Listen               `json:"listen"`
+	Log                         Log                  `json:"log"`
+	Timeouts                    Timeouts             `json:"timeouts"`
+	Lazy                        Lazy                 `json:"lazy"`
+	ProfileArg                  string               `json:"profileArg"`
+	ConfirmArg                  string               `json:"confirmArg"`
+	ProfileArgDescription       string               `json:"profileArgDescription"`
+	DescriptionPrefix           string               `json:"descriptionPrefix"`
+	BaseProfile                 string               `json:"baseProfile"`
+	DefaultProfile              string               `json:"defaultProfile"`
+	SchemaMismatch              string               `json:"schemaMismatch"`
+	UnreachableProfiles         string               `json:"unreachableProfiles"`
+	ListProfilesTool            string               `json:"listProfilesTool"`
+	ListProfilesToolDescription string               `json:"listProfilesToolDescription"`
+	ReconnectTool               string               `json:"reconnectTool"`
+	RelayTool                   string               `json:"relayTool"`
+	RelayRules                  map[string]RelayRule `json:"relayRules"`
+	// RelayMaxBytes is a pointer so that an explicit 0 is refused instead of replaced by the default.
+	RelayMaxBytes *int               `json:"relayMaxBytes"`
+	Profiles      map[string]Profile `json:"profiles"`
+}
+
+// RelayRule describes one copy the relay tool can run: SourceTool is called on the source
+// profile, and each Fields entry passes a top-level field of its result object (key) to
+// the argument of TargetTool (value).
+type RelayRule struct {
+	SourceTool string            `json:"sourceTool"`
+	TargetTool string            `json:"targetTool"`
+	Fields     map[string]string `json:"fields"`
+}
+
+// RelayLimit returns the largest source result text, in bytes, that the relay tool passes on.
+func (c *Config) RelayLimit() int {
+	if c.RelayMaxBytes == nil {
+		return defaultRelayMaxBytes
+	}
+	return *c.RelayMaxBytes
 }
 
 // Listen describes how mcp-profiles accepts connections from clients.
@@ -367,6 +395,7 @@ func (c *Config) validate() error {
 	if c.ListProfilesToolDescription != "" && c.ListProfilesTool == "" {
 		add("listProfilesToolDescription is set but listProfilesTool is not, so it would never reach the client")
 	}
+	c.validateRelay(add)
 	for name, p := range c.Profiles {
 		if name == "" {
 			add("profiles: profile name must not be empty")
@@ -394,4 +423,53 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validateRelay checks relayTool, relayRules and relayMaxBytes.
+func (c *Config) validateRelay(add func(format string, args ...any)) {
+	if c.RelayTool == "" {
+		if len(c.RelayRules) > 0 {
+			add("relayRules is set but relayTool is not, so it would never reach the client")
+		}
+		if c.RelayMaxBytes != nil {
+			add("relayMaxBytes is set but relayTool is not, so it would have no effect")
+		}
+		return
+	}
+	if c.RelayTool == c.ListProfilesTool || c.RelayTool == c.ReconnectTool {
+		add("relayTool must differ from listProfilesTool and reconnectTool: %q", c.RelayTool)
+	}
+	if slices.Contains(RelayArgs, c.ConfirmArg) {
+		add("confirmArg must not be an argument of the relay tool (%s): %q", strings.Join(RelayArgs, ", "), c.ConfirmArg)
+	}
+	if c.RelayMaxBytes != nil && *c.RelayMaxBytes < minRelayMaxBytes {
+		add("relayMaxBytes must be at least %d: %d", minRelayMaxBytes, *c.RelayMaxBytes)
+	}
+	if len(c.RelayRules) == 0 {
+		add("relayRules must not be empty when relayTool is set")
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.RelayRules)) {
+		r := c.RelayRules[name]
+		if name == "" {
+			add("relayRules: rule name must not be empty")
+		}
+		if r.SourceTool == "" || r.TargetTool == "" {
+			add("relayRules.%s: sourceTool and targetTool are required", name)
+		}
+		if len(r.Fields) == 0 {
+			add("relayRules.%s.fields must not be empty", name)
+		}
+		targets := map[string]string{}
+		for _, field := range slices.Sorted(maps.Keys(r.Fields)) {
+			arg := r.Fields[field]
+			if field == "" || arg == "" {
+				add("relayRules.%s.fields: field and argument names must not be empty", name)
+				continue
+			}
+			if other, dup := targets[arg]; dup {
+				add("relayRules.%s.fields: fields %q and %q both set argument %q", name, other, field, arg)
+			}
+			targets[arg] = field
+		}
+	}
 }

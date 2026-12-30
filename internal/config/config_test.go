@@ -267,3 +267,43 @@ func TestParseProtected(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestParseRelay(t *testing.T) {
+	const profiles = `"profiles": {"dev": {"type": "http", "url": "u"}}`
+	const rules = `"relayRules": {"copy": {"sourceTool": "export", "targetTool": "import", "fields": {"package": "package", "sha256": "digest"}}}`
+	c, err := Parse([]byte(`{"relayTool": "relay", `+rules+`, `+profiles+`}`), env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := c.RelayRules["copy"]
+	if c.RelayTool != "relay" || r.SourceTool != "export" || r.TargetTool != "import" || r.Fields["sha256"] != "digest" || c.RelayLimit() != 20_000_000 {
+		t.Errorf("unexpected config: %+v, limit %d", c, c.RelayLimit())
+	}
+
+	for _, tc := range []struct{ name, json, want string }{
+		{"rules without tool", `{` + rules + `, ` + profiles + `}`, "relayRules is set but relayTool is not"},
+		{"max bytes without tool", `{"relayMaxBytes": 70000, ` + profiles + `}`, "relayMaxBytes is set but relayTool is not"},
+		{"no rules", `{"relayTool": "relay", ` + profiles + `}`, "relayRules must not be empty"},
+		{"zero max bytes", `{"relayTool": "relay", "relayMaxBytes": 0, ` + rules + `, ` + profiles + `}`, "relayMaxBytes must be at least 65536: 0"},
+		{"small max bytes", `{"relayTool": "relay", "relayMaxBytes": 65535, ` + rules + `, ` + profiles + `}`, "relayMaxBytes must be at least 65536: 65535"},
+		{"same as list tool", `{"relayTool": "x", "listProfilesTool": "x", ` + rules + `, ` + profiles + `}`, "relayTool must differ"},
+		{"same as reconnect tool", `{"relayTool": "x", "reconnectTool": "x", ` + rules + `, ` + profiles + `}`, "relayTool must differ"},
+		{"confirmArg collision", `{"relayTool": "relay", "confirmArg": "target", ` + rules + `, ` + profiles + `}`, `confirmArg must not be an argument of the relay tool`},
+		{"missing source tool", `{"relayTool": "relay", "relayRules": {"copy": {"targetTool": "import", "fields": {"a": "a"}}}, ` + profiles + `}`, "relayRules.copy: sourceTool and targetTool are required"},
+		{"no fields", `{"relayTool": "relay", "relayRules": {"copy": {"sourceTool": "e", "targetTool": "i"}}, ` + profiles + `}`, "relayRules.copy.fields must not be empty"},
+		{"empty field name", `{"relayTool": "relay", "relayRules": {"copy": {"sourceTool": "e", "targetTool": "i", "fields": {"a": ""}}}, ` + profiles + `}`, "field and argument names must not be empty"},
+		{"duplicate target argument", `{"relayTool": "relay", "relayRules": {"copy": {"sourceTool": "e", "targetTool": "i", "fields": {"a": "x", "b": "x"}}}, ` + profiles + `}`, `both set argument "x"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.json), env(nil))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+
+	c, err = Parse([]byte(`{"relayTool": "relay", "relayMaxBytes": 65536, `+rules+`, `+profiles+`}`), env(nil))
+	if err != nil || c.RelayLimit() != 65536 {
+		t.Errorf("relayMaxBytes 65536: %v, %v", c.RelayLimit(), err)
+	}
+}
